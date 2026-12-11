@@ -19,7 +19,7 @@
       "profile": "assets/characters/quaternius-base/Superhero_Female_FullBody.profile-v2.json",
       "license_metadata": "Quaternius Universal Base Characters Standard, CC0 1.0. Original pack and explicit resource substitutions recorded.",
       "attachments": {
-        "LICENSE.md": "assets/characters/quaternius-base/original/Universal Base Characters[Standard]/License_Standard.txt",
+        "LICENSE.md": "assets/characters/quaternius-base/License_Standard.txt",
         "provenance.json": "assets/characters/quaternius-base/provenance.json",
         "packing.json": "assets/characters/quaternius-base/Superhero_Female_FullBody.packing.json"
       }
@@ -30,7 +30,7 @@
       "profile": "assets/characters/quaternius-base/Superhero_Male_FullBody.profile-v2.json",
       "license_metadata": "Quaternius Universal Base Characters Standard, CC0 1.0. Original pack and explicit resource substitutions recorded.",
       "attachments": {
-        "LICENSE.md": "assets/characters/quaternius-base/original/Universal Base Characters[Standard]/License_Standard.txt",
+        "LICENSE.md": "assets/characters/quaternius-base/License_Standard.txt",
         "provenance.json": "assets/characters/quaternius-base/provenance.json",
         "packing.json": "assets/characters/quaternius-base/Superhero_Male_FullBody.packing.json"
       }
