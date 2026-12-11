@@ -35,5 +35,17 @@
         "packing.json": "assets/characters/quaternius-base/Superhero_Male_FullBody.packing.json"
       }
     }
+  ],
+  "upload_profiles": [
+    {
+      "file": "assets/characters/kaykit-skeleton-minion/Skeleton_Minion.glb",
+      "sha256": "6ffc003f895bed0b074791e0e490846210a2e2f8fc7da300aba53cc185f95968",
+      "profile": "assets/characters/kaykit-skeleton-minion/rig-profile.json",
+      "license_metadata": "KayKit Skeletons 1.0 by Kay Lousberg, CC0-1.0.",
+      "attachments": {
+        "LICENSE.md": "assets/characters/kaykit-skeleton-minion/LICENSE.txt",
+        "provenance.json": "assets/characters/kaykit-skeleton-minion/provenance.json"
+      }
+    }
   ]
 }

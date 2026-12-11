@@ -18,7 +18,8 @@ def bundled_fixture(digest):
     """Project-owned catalog only; an uploaded filename never grants provenance."""
     catalog=ROOT/'assets/characters/catalog.json'
     if not catalog.is_file():return None
-    for fixture in read(catalog)['characters']:
+    entries = read(catalog)
+    for fixture in entries['characters'] + entries.get('upload_profiles', []):
         if fixture['sha256']!=digest:continue
         paths=[fixture['file'],fixture['profile'],*fixture['attachments'].values()]
         if any(not (ROOT/p).resolve().is_relative_to((ROOT/'assets/characters').resolve()) for p in paths):
@@ -64,12 +65,46 @@ def suggest_mapping(inventory):
         'LeftFoot': ['leftfoot', 'footl'], 'RightFoot': ['rightfoot', 'footr'],
         'LeftToeBase': ['lefttoebase', 'lefttoe', 'toel', 'balll'], 'RightToeBase': ['righttoebase', 'righttoe', 'toer', 'ballr']}
     normalized = lambda name: re.sub('[^a-z0-9]', '', (name or '').lower()).removeprefix('mixamorig')
+    # Mixamo uses the same strings for different roles than some other rigs.
+    # Only use this interpretation for a complete, uniquely named parent chain.
+    by_name = {}
+    for node in inventory['nodes']:
+        if node['skin_joint']:
+            by_name.setdefault(normalized(node['name']), []).append(node)
+
+    def has_chain(*names):
+        if any(len(by_name.get(name, [])) != 1 for name in names):
+            return False
+        chain = [by_name[name][0] for name in names]
+        return all(child.get('parent') == parent['index'] for parent, child in zip(chain, chain[1:]))
+
+    for side in ('Left', 'Right'):
+        prefix = side.lower()
+        if has_chain(prefix+'upleg', prefix+'leg', prefix+'foot'):
+            aliases[side+'Leg'].remove(prefix+'leg')
+            aliases[side+'Shin'].append(prefix+'leg')
+    if has_chain('spine', 'spine1', 'spine2'):
+        aliases['Spine2'].remove('spine2')
+        aliases['Chest'].append('spine2')
     mapping = {}
     for role in ROLE_PARENTS:
-        matches = [n['index'] for n in inventory['nodes'] if n['skin_joint'] and normalized(n['name']) in aliases[role]]
+        matches = [node['index'] for name in aliases[role] for node in by_name.get(name, [])]
         if len(matches) == 1 and matches[0] not in mapping.values():
             mapping[role] = matches[0]
     return mapping
+
+
+def bundled_profile(folder, rig, fixture):
+    from retarget_rig import resolve_profile
+    profile = read(ROOT / fixture['profile'])
+    if profile.get('character_sha256') != fixture['sha256']:
+        raise ValueError('Bundled rig profile belongs to a different character')
+    profile['mapping'] = resolve_profile(rig, profile)[0]
+    for name, path in fixture['attachments'].items():
+        if Path(name).name != name:
+            raise ValueError('Invalid bundled attachment filename')
+        shutil.copyfile(ROOT / path, folder / name)
+    return profile
 
 
 def details(asset_id):
@@ -77,6 +112,8 @@ def details(asset_id):
     inventory = read(folder / 'inventory.json')
     active = read(folder / 'active-profile.json') if (folder / 'active-profile.json').is_file() else None
     profile = read(profile_path(asset_id, active['id'])) if active else read(folder / 'draft-profile.json')
+    if not active and not metadata['recognized_fixture']:
+        profile['mapping'] = suggest_mapping(inventory)
     from retarget_rig import ROLE_PARENTS, OPTIONAL
     from rig_clip_import import catalog
     return dict(**metadata, inventory=inventory, profile=profile, profile_id=active['id'] if active else None,
@@ -95,7 +132,19 @@ def import_bytes(data, filename):
     digest = hashlib.sha256(data).hexdigest()
     filename = str(filename).replace('\\', '/').split('/')[-1][:160] or 'Character.glb'
     with STORE_LOCK:
-        if (ASSETS / digest / 'asset.json').exists():
+        existing = ASSETS / digest
+        if (existing / 'asset.json').exists():
+            # A previously unknown upload may acquire a catalog entry in a new
+            # release. Refresh its generated draft, preserving every saved profile.
+            metadata = read(existing / 'asset.json')
+            fixture = None if metadata['recognized_fixture'] else bundled_fixture(digest)
+            if fixture:
+                if sha256(existing / 'character.glb') != digest:
+                    raise ValueError('Stored character checksum mismatch')
+                profile = bundled_profile(existing, RigAsset.load(existing / 'character.glb'), fixture)
+                save(existing / 'draft-profile.json', profile)
+                metadata.update(recognized_fixture=True, license_metadata=fixture['license_metadata'])
+                save(existing / 'asset.json', metadata)
             return details(digest)
         ASSETS.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='_incoming-', dir=ASSETS) as staging:
@@ -116,13 +165,7 @@ def import_bytes(data, filename):
                            notes='Local import; suggested mapping and reference axes require review.')
             fixture = bundled_fixture(digest)
             if fixture:
-                profile = read(ROOT / fixture['profile'])
-                # Use explicit indices in the editor, retaining the exact-profile defaults.
-                from retarget_rig import resolve_profile
-                profile['mapping'] = resolve_profile(rig, profile)[0]
-                for name,path in fixture['attachments'].items():
-                    if Path(name).name!=name:raise ValueError('Invalid bundled attachment filename')
-                    shutil.copyfile(ROOT / path, folder / name)
+                profile = bundled_profile(folder, rig, fixture)
             save(folder / 'draft-profile.json', profile)
             save(folder / 'asset.json', dict(id=digest, name=filename, imported_at=now(), bytes=len(data),
                 nodes=len(document['nodes']), joints=len(rig.joints), vertices=sum(p['vertices'] for p in inventory['primitives']),

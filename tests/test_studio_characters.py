@@ -41,6 +41,35 @@ def test_unreal_style_mapping_suggestions_remain_unambiguous():
     assert 'Spine2' not in chars.suggest_mapping(inventory)
 
 
+@pytest.mark.parametrize('namespace', ['', 'mixamorig:', 'mixamorig'])
+def test_suggests_unambiguous_mixamo_leg_and_spine_chains(namespace):
+    names = ['Hips','Spine','Spine1','Spine2','Neck','Head',
+             'LeftUpLeg','LeftLeg','LeftFoot','RightUpLeg','RightLeg','RightFoot']
+    parents = [-1,0,1,2,3,4,0,6,7,0,9,10]
+    nodes = [dict(index=i, name=namespace+name, parent=parents[i], skin_joint=True)
+             for i, name in enumerate(names)]
+    mapping = chars.suggest_mapping(dict(nodes=nodes))
+    assert [mapping[role] for role in ('Spine2','Chest','LeftLeg','LeftShin','RightLeg','RightShin')] == [2,3,6,7,9,10]
+    # Duplicate or disconnected names cannot establish the convention.
+    nodes.append(dict(index=12, name=namespace+'Spine2', parent=2, skin_joint=True))
+    nodes[7]['parent'] = 0
+    unresolved = chars.suggest_mapping(dict(nodes=nodes))
+    assert not {'LeftLeg','LeftShin','Spine2','Chest'}.intersection(unresolved)
+    assert unresolved['RightLeg'] == 9
+
+
+def test_kaykit_upload_profile_and_attribution_are_available_without_the_mesh():
+    digest = '6ffc003f895bed0b074791e0e490846210a2e2f8fc7da300aba53cc185f95968'
+    fixture = chars.bundled_fixture(digest)
+    assert fixture['sha256'] == digest
+    profile = read(ROOT / fixture['profile'])
+    assert profile['character_sha256'] == digest and len(profile['mapping']) == 18
+    assert profile['mapping']['LeftShin'] == 'lowerleg.l' and 'Neck1' not in profile['mapping']
+    for path in fixture['attachments'].values():
+        assert (ROOT / path).is_file()
+    assert read(ROOT / fixture['attachments']['provenance.json'])['sha256'] == digest
+
+
 def test_catalog_upload_needs_no_duplicate_payload_and_can_retry(tmp_path, monkeypatch):
     from test_native_rig_transfer import fixture
     glb, profile = fixture(tmp_path / 'fixture', 'user')
@@ -67,6 +96,18 @@ def test_catalog_upload_needs_no_duplicate_payload_and_can_retry(tmp_path, monke
     result = chars.import_bytes(glb.read_bytes(), 'character.glb')
     assert result['recognized_fixture'] and result['id'] == sha256(glb)
     assert (chars.ASSETS / result['id'] / 'LICENSE.md').read_text() == 'test attribution'
+
+    # A store created before this catalog entry should get the new metadata
+    # on reimport, without losing an explicitly saved calibration.
+    folder = chars.asset_folder(result['id'])
+    custom = dict(result['profile'], world_offset_m=[0,.1,0])
+    saved = chars.save_profile(dict(asset_id=result['id'], profile=custom))
+    save(folder / 'asset.json', dict(read(folder / 'asset.json'), recognized_fixture=False))
+    save(folder / 'draft-profile.json', dict(result['profile'], mapping={}))
+    refreshed = chars.import_bytes(glb.read_bytes(), 'reimport.glb')
+    assert refreshed['recognized_fixture'] and refreshed['profile_id'] == saved['profile_id']
+    assert refreshed['profile']['world_offset_m'] == [0,.1,0]
+    assert read(folder / 'draft-profile.json')['mapping'] == result['profile']['mapping']
 
 
 def test_profiles_are_immutable_and_hash_bound(store):

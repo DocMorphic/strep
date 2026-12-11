@@ -1,0 +1,32 @@
+{
+  "schema": "strep-rig-profile-v1",
+  "character_sha256": "6ffc003f895bed0b074791e0e490846210a2e2f8fc7da300aba53cc185f95968",
+  "reference_pose": "default_nodes",
+  "mapping": {
+    "Hips": "hips",
+    "Spine2": "spine",
+    "Chest": "chest",
+    "Head": "head",
+    "LeftArm": "upperarm.l",
+    "LeftForeArm": "lowerarm.l",
+    "LeftHand": "hand.l",
+    "LeftLeg": "upperleg.l",
+    "LeftShin": "lowerleg.l",
+    "LeftFoot": "foot.l",
+    "LeftToeBase": "toes.l",
+    "RightArm": "upperarm.r",
+    "RightForeArm": "lowerarm.r",
+    "RightHand": "hand.r",
+    "RightLeg": "upperleg.r",
+    "RightShin": "lowerleg.r",
+    "RightFoot": "foot.r",
+    "RightToeBase": "toes.r"
+  },
+  "world_offset_m": [
+    0,
+    0,
+    0
+  ],
+  "axis_alignment_xyzw": {},
+  "notes": "Skeleton Minion uses wrist helpers and a direct chest-to-head chain. The auxiliary skin root stays outside the mapped motion."
+}
