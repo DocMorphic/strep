@@ -14,6 +14,13 @@ from action_studio_server import allowed_file,Handler
 from strep import ROOT,read,save,sha256
 
 
+def test_catalog_upload_profiles_and_attachments_ship_with_studio():
+    catalog = read(ROOT / 'assets/characters/catalog.json')
+    for entry in catalog['characters'] + catalog['upload_profiles']:
+        for path in [entry['profile'], *entry['attachments'].values()]:
+            assert (ROOT / path).is_file(), path
+
+
 @pytest.fixture
 def store(tmp_path,monkeypatch):
     monkeypatch.setattr(chars,'ASSETS',tmp_path/'characters')
@@ -144,15 +151,36 @@ def test_invalid_upload_does_not_leave_partial_character(store,monkeypatch):
     with pytest.raises(ValueError,match='32 MiB'):chars.import_bytes(store,'big.glb')
 
 
-def test_rig_job_pins_source_and_rejects_path_or_profile_mismatch(store):
-    asset=chars.import_bytes(store,'character.glb');saved=chars.save_profile(dict(asset_id=asset['id'],profile=asset['profile']))
-    payload=dict(asset_id=asset['id'],profile_id=saved['profile_id'],kind='transfer',motion_url='/files/action-jobs/body-holdout-seed77/takes/wave-seed-77/motion.npz')
+@pytest.fixture
+def imported_rig_without_toes(tmp_path, monkeypatch):
+    from test_native_rig_transfer import fixture
+    character, profile_path = fixture(tmp_path / 'fixture', 'Studio')
+    monkeypatch.setattr(chars, 'ASSETS', tmp_path / 'characters')
+    asset = chars.import_bytes(character.read_bytes(), character.name)
+    profile = read(profile_path)
+    for role in ('LeftToeBase', 'RightToeBase'):
+        del profile['mapping'][role]
+    saved = chars.save_profile(dict(asset_id=asset['id'], profile=profile))
+    return dict(asset_id=asset['id'], profile_id=saved['profile_id'])
+
+
+def test_rig_job_pins_source_and_rejects_path_or_profile_mismatch(tmp_path,monkeypatch,imported_rig_without_toes):
+    import numpy as np
+    import action_studio_server
+    monkeypatch.setattr(action_studio_server,'ROOT',tmp_path)
+    motion=tmp_path/'reports/action-jobs/test/takes/example/motion.npz'
+    motion.parent.mkdir(parents=True)
+    rotations=np.broadcast_to(np.eye(3),(2,77,3,3))
+    np.savez_compressed(motion,root_positions=np.zeros((2,3)),posed_joints=np.zeros((2,77,3)),
+        local_rot_mats=rotations,global_rot_mats=rotations,foot_contacts=np.zeros((2,4),dtype=bool))
+    payload=dict(**imported_rig_without_toes,kind='transfer',motion_url='/files/action-jobs/test/takes/example/motion.npz')
     request,source,profile=chars.validate_job(payload,allowed_file)
-    assert request['source_motion_sha256']==sha256(source)
-    assert sha256(profile)==saved['profile_id']
+    assert source==motion and request['source_motion_sha256']==sha256(motion)
+    assert sha256(profile)==payload['profile_id']
     for url in ['/files/rig-jobs/../../models/motion.npz','http://example.com/motion.npz','/files/action-jobs/absent/motion.npz']:
         with pytest.raises(ValueError):chars.validate_job({**payload,'motion_url':url},allowed_file)
     with pytest.raises(ValueError):chars.validate_job({**payload,'kind':'neutral'},allowed_file)
+    with pytest.raises(ValueError):chars.validate_job({**payload,'profile_id':'0'*64},allowed_file)
 
 
 def test_character_files_are_served_only_inside_allowed_roots():
@@ -162,15 +190,41 @@ def test_character_files_are_served_only_inside_allowed_roots():
     assert allowed_file('/files/rig-jobs/example/supervisor.log') is None
 
 
+def test_native_clip_without_optional_toes_keeps_usable_export(tmp_path,monkeypatch,imported_rig_without_toes):
+    import action_worker_lock
+    from rig_studio_job import run
+    from target_rig_contact import draft, SoleDraftUnsupported
+    monkeypatch.setattr(action_worker_lock,'ROOT',tmp_path)
+    request,motion,profile=chars.validate_job(dict(**imported_rig_without_toes,kind='rough_import',animation_index=0),allowed_file)
+    folder=tmp_path/'job'
+    chars.prepare_job(request,motion,profile,folder)
+    run(folder)
+    transfer=folder/'transfer'
+    assert 'toe-base' in read(transfer/'ground-audit.json')['sole_draft_error']
+    with pytest.raises(SoleDraftUnsupported,match='no source contact predictions'):
+        draft(transfer,folder/'contact-spec.json')
+    assert read(folder/'pipeline.json')['status']=='complete'
+    result=read(folder/'result.json')
+    assert sha256(transfer/'character.glb')==result['variants']['transfer']['sha256']
+    assert sha256(folder/'source/character.glb')==request['asset_id']
+    with zipfile.ZipFile(folder/'character-animation.zip') as archive:
+        assert archive.read('transfer/character.glb')==(transfer/'character.glb').read_bytes()
+        assert archive.read('source/character.glb')==(folder/'source/character.glb').read_bytes()
+
+
 def test_optional_contact_draft_failure_keeps_valid_transfer(tmp_path,monkeypatch):
     """A rig without optional toe mappings can transfer, even with cleanup on."""
+    pytest.importorskip('torch',reason='SOMA77 integration requires the Kimodo/PyTorch environment')
+    pytest.importorskip('kimodo.skeleton',reason='SOMA77 integration requires the Kimodo checkout')
+    character=ROOT/'assets/characters/cesium-man/CesiumMan.glb'
+    if not character.is_file() or not (ROOT/'vendor/kimodo/LICENSE').is_file():
+        pytest.skip('SOMA77 integration requires the downloaded CesiumMan GLB and Kimodo checkout')
     from rig_studio_job import neutral,run
     import action_worker_lock
     # Exercise the real lock in isolated test storage, never contend with a
     # user's long-running Studio job or overwrite its lock file.
     monkeypatch.setattr(action_worker_lock,'ROOT',tmp_path)
     folder=tmp_path/'job';source=folder/'source';source.mkdir(parents=True)
-    character=ROOT/'assets/characters/cesium-man/CesiumMan.glb'
     shutil.copyfile(character,source/'character.glb')
     profile=read(character.parent/'rig-profile-v2.json')
     for role in ('LeftToeBase','RightToeBase'):
