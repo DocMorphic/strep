@@ -56,3 +56,23 @@ def test_private_source_and_missing_rig_cannot_be_requested(monkeypatch, tmp_pat
     valid = '/files/prompt-character-clips/' + 'a'*32 + '/'
     assert studio.studio_file(valid+'character.glb') == studio.OUTPUTS / ('a'*32) / 'character.glb'
     assert studio.studio_file(valid+'receipt.json') is None
+
+
+def test_timed_image_response_exposes_native_schedule_and_refuses_mixed_modes(tmp_path, monkeypatch):
+    import segmented_motion
+    monkeypatch.setattr(action_worker_lock, 'ROOT', tmp_path)
+    segments = [dict(prompt='run', seconds=2), dict(prompt='roll', seconds=1)]
+    plan = [dict(segments[0], start_frame=0, end_frame=40, seed=3),
+            dict(segments[1], start_frame=40, end_frame=60, seed=4)]
+
+    def generate(parts, seed):
+        assert parts == segments and seed == 3
+        return dict(fps=20, root_positions=np.zeros((60, 3)), backend='test', seed=seed,
+                    segments=plan, joint_names=['pelvis'], joint_positions=np.zeros((60, 1, 3)))
+
+    monkeypatch.setattr(segmented_motion, 'generate', generate)
+    payload = dict(kind='image', seed=3, segments=segments)
+    code, body = studio.handle_generation(handler(payload))
+    assert code == 200 and body['segments'] == plan and body['frames'] == 60
+    assert studio.handle_generation(handler(dict(payload, seconds=3)))[0] == 400
+    assert studio.handle_generation(handler(dict(payload, prompt='run then roll')))[0] == 400

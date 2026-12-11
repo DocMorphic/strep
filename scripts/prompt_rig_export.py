@@ -97,12 +97,20 @@ def export_motion(character_path, profile_dict, motion, output_glb):
     rig = RigAsset.load(character_path)
     mapping, offset = resolve_profile(rig, profile_dict)
     skeleton, source, discrepancy = _source_pose(motion)
+    frames = len(source['root_positions'])
+    timed = 'segments' in motion
+    if timed:
+        # A sampled frame owns one playback interval. glTF ends at the last
+        # key, so hold the last sample through the requested timeline end.
+        source = {key: np.concatenate((values, values[-1:])) for key, values in source.items()}
     expected, translations, rotations, scale, _ = transfer(
         rig, source, skeleton, mapping, offset, profile_dict.get('axis_alignment_xyzw'))
-    frames = len(expected)
-    times = np.arange(frames, dtype=np.float32) / motion['fps']
+    times = np.arange(len(expected), dtype=np.float32) / motion['fps']
     document, binary = _append_tracks(rig, motion['prompt'], times, translations, rotations)
     index = len(document['animations']) - 1
+    if timed:
+        document['animations'][index]['extras']['strep_timeline'] = dict(
+            fps=motion['fps'], frames=frames, segments=motion['segments'])
     output_glb.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output_glb.parent) as temp:
         candidate = Path(temp) / 'candidate.glb'
@@ -119,8 +127,11 @@ def export_motion(character_path, profile_dict, motion, output_glb):
             raise ValueError('Serialized target poses differ from the transfer')
         # Publish only a fully checked file; never overwrite another writer or the input.
         os.link(candidate, output_glb)
-    return dict(animation_index=index, frames=frames, fps=motion['fps'], last_key_time_s=float(times[-1]),
+    report = dict(animation_index=index, frames=frames, fps=motion['fps'], last_key_time_s=float(times[-1]),
                 leg_scale=scale, fidelity=dict(passed=True, original_target_payload_preserved=True,
-                samples=frames, maximum_key_matrix_component_error=error, key_matrix_limit=KEY_MATRIX_LIMIT,
+                samples=len(times), maximum_key_matrix_component_error=error, key_matrix_limit=KEY_MATRIX_LIMIT,
                 source_fk_mean_joint_error_m=float(discrepancy.mean()),
                 source_fk_maximum_joint_error_m=float(discrepancy.max())))
+    if timed:
+        report['segments'] = motion['segments']
+    return report

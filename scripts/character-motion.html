@@ -38,6 +38,7 @@
             disabled
           /><output id="time">0.00 s</output>
         </div>
+        <p id="activePart" hidden></p>
       </section>
       <aside>
         <h1>Animate a character</h1>
@@ -54,15 +55,24 @@
           </p>
         </div>
         <form id="generateForm">
-          <label for="prompt">Describe the movement</label>
-          <textarea
-            id="prompt"
-            maxlength="512"
-            placeholder="The character raises a hand and waves twice."
-            required
-          ></textarea>
+          <fieldset class="timing-mode">
+            <legend>Prompt timing</legend>
+            <label><input id="singleMode" type="radio" name="timing" value="single" checked />Single prompt</label>
+            <label><input id="timedMode" type="radio" name="timing" value="parts" />Timed parts</label>
+          </fieldset>
+          <div id="singlePrompt">
+            <label for="prompt">Describe the movement</label>
+            <textarea id="prompt" maxlength="512" placeholder="The character raises a hand and waves twice." required></textarea>
+          </div>
+          <div id="timedPrompt" hidden>
+            <div id="parts"></div>
+            <div class="timing-footer">
+              <button type="button" id="addPart">Add part</button>
+              <output id="timingTotal" aria-live="polite"></output>
+            </div>
+          </div>
           <div class="pair">
-            <label
+            <label id="singleDuration"
               >Seconds<input id="seconds" type="number" value="3" min="0.5" max="10" step=".1" required
             /></label>
             <label
@@ -71,6 +81,18 @@
           </div>
           <button id="generate" class="primary" disabled>Generate animation</button>
         </form>
+        <template id="partTemplate">
+          <div class="part" role="group">
+            <div class="part-heading">
+              <strong class="part-number"></strong><span class="part-range"></span>
+              <button type="button" class="remove-part">Remove</button>
+            </div>
+            <div class="part-fields">
+              <label>Movement<input class="part-prompt" type="text" maxlength="512" required /></label>
+              <label>Seconds<input class="part-seconds" type="number" min="0.5" max="10" step=".1" required /></label>
+            </div>
+          </div>
+        </template>
         <p id="status" role="status" aria-live="polite"></p>
         <div id="exports" hidden>
           <a id="download" class="download" hidden>Download animated GLB</a

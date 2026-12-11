@@ -102,3 +102,25 @@ def test_rejects_modified_export_before_publication(tmp_path, monkeypatch):
     with pytest.raises(ValueError,match='original character'):
         exporter.export_motion(character, read(profile_path), source_motion(), tmp_path/'result.glb')
     assert not (tmp_path/'result.glb').exists()
+
+
+def test_timed_glb_carries_schedule_and_holds_last_frame_to_exact_end(tmp_path):
+    character, profile = fixture(tmp_path, 'hero')
+    motion = source_motion()
+    # Repeat the first two source frames for a half second apiece.
+    for key in ('root_positions', 'local_rotations', 'joint_positions'):
+        motion[key] = np.repeat(motion[key][:2], 10, axis=0)
+    motion['segments'] = [
+        dict(prompt='stand', seconds=.5, start_frame=0, end_frame=10, seed=5),
+        dict(prompt='reach', seconds=.5, start_frame=10, end_frame=20, seed=6)]
+    destination = tmp_path / 'timed.glb'
+    result = exporter.export_motion(character, read(profile), motion, destination)
+    saved = RigAsset.load(destination)
+    animation = saved.document['animations'][result['animation_index']]
+    assert animation['extras']['strep_timeline'] == dict(fps=20, frames=20, segments=motion['segments'])
+    assert result['frames'] == 20 and result['fidelity']['samples'] == 21
+    assert result['segments'] == motion['segments'] and result['last_key_time_s'] == 1.
+    reader = NativeSupportSampler(saved.document, saved.binary, result['animation_index'])
+    for channel in reader.channels:
+        np.testing.assert_array_equal(channel[2], np.arange(21, dtype=np.float32) / 20)
+    np.testing.assert_array_equal(reader.sample(1.), reader.sample(float(np.float32(.95))))

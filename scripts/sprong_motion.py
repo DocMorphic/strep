@@ -4,7 +4,6 @@ Generation runs offline using Seger Endendijk's Apache-2.0 SprongMotion-14M.
 """
 from functools import lru_cache
 import json
-import math
 from pathlib import Path
 import platform
 import shutil
@@ -70,6 +69,13 @@ def setup():
             shutil.copyfile(source / name, payload / f'runtime-{name}')
         for name in (MODEL_FILENAME, 'LICENSE', 'NOTICE'):
             dest = payload / (name if name == MODEL_FILENAME else f'model-{name}')
+            if name == MODEL_FILENAME:
+                # A bridge upgrade can reuse the previously downloaded, pinned weights.
+                prior = next((p for p in directory.parent.glob('*/' + name)
+                              if p.is_file() and sha256(p) == MODEL_SHA256), None)
+                if prior is not None:
+                    shutil.copyfile(prior, dest)
+                    continue
             subprocess.run(['curl', '--fail', '--location', '--silent', '--show-error', '--retry', '2',
                             '--max-time', '180', '--output', str(dest), f'{MODEL_URL}/{name}'], check=True)
         (payload/'binary.sha256').write_text(sha256(payload/'generate') + '\n')
@@ -84,11 +90,11 @@ def setup():
     return directory
 
 
-def _validate_request(prompt, seconds, seed):
+def validate_request(prompt, seconds, seed):
     if (not isinstance(prompt, str) or not prompt.strip() or '\x00' in prompt
             or len(prompt.encode('utf-8')) > 512):
         raise ValueError('Enter an animation prompt of at most 512 UTF-8 bytes.')
-    if type(seconds) not in (int, float) or not math.isfinite(seconds) or not 0.5 <= seconds <= 10:
+    if type(seconds) not in (int, float) or not 0.5 <= seconds <= 10:
         raise ValueError('SprongMotion duration must be from 0.5 to 10 seconds.')
     if type(seed) is not int or not 0 <= seed <= 2**31 - 1:
         raise ValueError('SprongMotion seed must be an integer from 0 to 2147483647.')
@@ -117,25 +123,33 @@ def _decode(payload):
     return result
 
 
-def generate(prompt, seconds=3.0, seed=7):
-    """Return one offline generated clip. Positions and offsets are metres (Y up,
-    +Z forward), rotations are parent-local XYZW, and frame times are index/fps.
-    """
-    _validate_request(prompt, seconds, seed)
+def run_bridge(arguments, prompt, seed):
+    """Run the verified native decoder and retain the actual model and build identities."""
     if not is_installed():
         raise RuntimeError(NOT_INSTALLED)
     directory = _installation()
     binary_sha256 = _verify(directory)
     try:
-        job = subprocess.run([str(directory/'generate'), str(directory/MODEL_FILENAME), prompt, str(seconds), str(seed)],
+        job = subprocess.run([str(directory/'generate'), str(directory/MODEL_FILENAME), *arguments],
                              capture_output=True, timeout=60, check=False)
     except subprocess.TimeoutExpired as error:
         raise RuntimeError('SprongMotion exceeded its 60-second generation limit.') from error
     if job.returncode:
         raise RuntimeError(f'SprongMotion generation failed: {job.stderr.decode("utf-8", "replace").strip()}')
-    clip = _decode(json.loads(job.stdout))
+    payload = json.loads(job.stdout)
+    clip = _decode(payload)
+    if 'block_start_frames' in payload:
+        clip['block_start_frames'] = payload['block_start_frames']
     return dict(**clip, prompt=prompt, seed=seed, backend='SprongMotion-14M', model_revision=MODEL_REVISION,
                 model_sha256=MODEL_SHA256, runtime_revision=RUNTIME_REVISION, binary_sha256=binary_sha256)
+
+
+def generate(prompt, seconds=3.0, seed=7):
+    """Return one offline generated clip. Positions and offsets are metres (Y up,
+    +Z forward), rotations are parent-local XYZW, and frame times are index/fps.
+    """
+    validate_request(prompt, seconds, seed)
+    return run_bridge([prompt, str(seconds), str(seed)], prompt, seed)
 
 
 if __name__ == '__main__':

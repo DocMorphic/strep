@@ -28,6 +28,100 @@ let startTime = 0,
   viewFrame = -1,
   animationRequest;
 const urls = new Set();
+const partRows = () => [...$('parts').children];
+const motionFps = 20;
+function partFrames(seconds) {
+  const tenths = Math.round(seconds * 10);
+  if (!Number.isFinite(seconds) || seconds < 0.5 || seconds > 10 || Math.abs(seconds * 10 - tenths) >= 1e-8)
+    return NaN;
+  return tenths * (motionFps / 10);
+}
+
+function updateTiming() {
+  const timed = $('timedMode').checked;
+  $('singlePrompt').hidden = $('singleDuration').hidden = timed;
+  $('timedPrompt').hidden = !timed;
+  $('prompt').disabled = $('seconds').disabled = timed || running;
+  $('seed').disabled = $('singleMode').disabled = $('timedMode').disabled = running;
+  const rows = partRows();
+  let end = 0;
+  for (const [i, row] of rows.entries()) {
+    const label = 'Part ' + (i + 1);
+    row.setAttribute('aria-label', label);
+    row.querySelector('.part-number').textContent = label;
+    const remove = row.querySelector('.remove-part');
+    remove.setAttribute('aria-label', 'Remove part ' + (i + 1));
+    remove.disabled = rows.length <= 2 || running;
+    const prompt = row.querySelector('.part-prompt');
+    const duration = row.querySelector('.part-seconds');
+    prompt.disabled = duration.disabled = !timed || running;
+    const start = end;
+    end = start + partFrames(duration.valueAsNumber);
+    row.querySelector('.part-range').textContent = Number.isFinite(end)
+      ? start / motionFps + '–' + end / motionFps + ' s'
+      : '';
+  }
+  $('addPart').disabled = running || rows.length >= 8;
+  const overLimit = end > 10 * motionFps;
+  $('timingTotal').classList.toggle('error', overLimit);
+  $('timingTotal').textContent = Number.isFinite(end)
+    ? end / motionFps + ' s total' + (overLimit ? ' · 10 s maximum' : '')
+    : 'Use 0.5–10 s per part in 0.1 s steps.';
+}
+function addPart(prompt, seconds, placeholder = 'Describe the movement') {
+  const row = $('partTemplate').content.firstElementChild.cloneNode(true);
+  const action = row.querySelector('.part-prompt');
+  action.value = prompt;
+  action.placeholder = placeholder;
+  row.querySelector('.part-seconds').value = seconds;
+  row.querySelector('.remove-part').onclick = () => {
+    const neighbor = row.nextElementSibling || row.previousElementSibling;
+    row.remove();
+    updateTiming();
+    neighbor.querySelector('.part-prompt').focus();
+  };
+  $('parts').append(row);
+  return action;
+}
+function changeMode() {
+  if ($('timedMode').checked && !partRows().length) {
+    const prompt = $('prompt').value;
+    addPart(prompt, prompt.trim() ? $('seconds').value : 2, 'Run forward');
+    addPart('', 1, 'Roll forward');
+  }
+  updateTiming();
+}
+$('singleMode').onchange = $('timedMode').onchange = changeMode;
+$('parts').oninput = (e) => {
+  if (e.target.matches('.part-seconds')) updateTiming();
+};
+$('addPart').onclick = () => {
+  const action = addPart('', 1);
+  updateTiming();
+  action.focus();
+};
+changeMode();
+
+function motionRequest() {
+  const base = { kind: asset.kind, seed: Number($('seed').value) };
+  const validPrompt = (prompt) => prompt && new TextEncoder().encode(prompt).length <= 512;
+  if (!$('timedMode').checked) {
+    const prompt = $('prompt').value.trim();
+    if (!validPrompt(prompt)) throw Error('Enter a movement of up to 512 UTF-8 bytes.');
+    return { ...base, prompt, seconds: Number($('seconds').value) };
+  }
+  const segments = partRows().map((row, i) => {
+    const prompt = row.querySelector('.part-prompt').value.trim();
+    const seconds = row.querySelector('.part-seconds').valueAsNumber;
+    if (!validPrompt(prompt)) throw Error('Enter a movement of up to 512 UTF-8 bytes for part ' + (i + 1) + '.');
+    if (!Number.isFinite(partFrames(seconds))) throw Error('Use 0.5–10 s in 0.1 s steps for part ' + (i + 1) + '.');
+    return { prompt, seconds };
+  });
+  if (segments.length < 2 || segments.length > 8) throw Error('Use 2–8 timed parts.');
+  if (segments.reduce((frames, part) => frames + partFrames(part.seconds), 0) > 10 * motionFps)
+    throw Error('Shorten the timed parts to 10 seconds total or less.');
+  return { ...base, segments };
+}
 
 function status(message, error = false) {
   $('status').textContent = message;
@@ -52,6 +146,7 @@ function controls() {
     el.disabled = running;
   });
   $('play').disabled = $('seek').disabled = !clip || running;
+  updateTiming();
 }
 function stop() {
   playing = false;
@@ -68,6 +163,8 @@ function resetClip() {
   $('download').hidden = $('makeSheet').hidden = true;
   $('seek').value = $('seek').max = 0;
   $('time').textContent = '0.00 s';
+  $('activePart').hidden = true;
+  $('activePart').textContent = '';
   controls();
 }
 function showStage(id) {
@@ -292,6 +389,13 @@ function drawFrame(index) {
   $('seek').value = index;
   const seconds = index / clip.fps;
   $('time').textContent = seconds.toFixed(2) + ' s';
+  if (clip.segments) {
+    const part = clip.segments.findIndex((s) => index >= s.start_frame && index < s.end_frame);
+    if (part >= 0) {
+      $('activePart').textContent = 'Part ' + (part + 1) + ' · ' + clip.segments[part].prompt;
+      $('activePart').hidden = false;
+    }
+  }
   if (!clip.poses) {
     preview?.frame(seconds);
     return;
@@ -329,19 +433,18 @@ $('editPins').onclick = () => {
 $('generateForm').onsubmit = async (event) => {
   event.preventDefault();
   if (running || !asset || !installed) return;
+  let payload;
+  try {
+    payload = motionRequest();
+  } catch (e) {
+    status(e.message, true);
+    return;
+  }
   running = true;
   ticket++;
   stop();
   controls();
-  const payload = {
-    kind: asset.kind,
-    prompt: $('prompt').value.trim(),
-    seconds: Number($('seconds').value),
-    seed: Number($('seed').value)
-  };
   try {
-    if (!payload.prompt || new TextEncoder().encode(payload.prompt).length > 512)
-      throw Error('Enter a movement of up to 512 UTF-8 bytes.');
     status('Generating motion on your CPU…');
     if (asset.kind === 'rig') {
       const mapping = {};
@@ -408,7 +511,7 @@ $('makeSheet').onclick = async () => {
     fileLink('sheet', blob, fileStem() + '-sprites.png');
     const meta = {
       ...manifest,
-      prompt: clip.request.prompt,
+      ...(clip.segments ? { segments: clip.segments } : { prompt: clip.request.prompt }),
       seed: clip.seed,
       model: clip.backend,
       projection: 'Front XY, horizontal root travel in separate world-space metres',

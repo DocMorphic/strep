@@ -8,7 +8,7 @@ Generate editable clips from action descriptions and timed sequences, transfer m
 
 ## Animate an uploaded character on macOS
 
-Studio's **Characters → Animate an uploaded character** opens a local editor for rigged humanoid GLBs and front-facing transparent PNGs. Enter a movement in English, preview the result on your character, then export an animated GLB or a transparent sprite sheet. This CPU workflow uses a separately installed 33 MB SprongMotion model. [Setup and supported files](docs/uploaded-character-motion.md)
+Studio's **Characters → Animate an uploaded character** opens a local editor for rigged humanoid GLBs and front-facing transparent PNGs. Enter a movement in English, or choose **Timed parts** and give each action its own duration. Preview the result on your character, then export an animated GLB or a transparent sprite sheet. This CPU workflow uses a separately installed 33 MB SprongMotion model. [Setup and supported files](docs/uploaded-character-motion.md)
 
 ## Use the development workspace
 

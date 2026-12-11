@@ -36,7 +36,9 @@ def generate_character_motion(payload):
     if not isinstance(payload, dict) or payload.get('kind') not in ('image', 'rig'):
         raise ValueError('Choose a PNG character or a mapped GLB rig.')
     rig = payload['kind'] == 'rig'
-    fields = {'kind', 'prompt', 'seconds', 'seed'}
+    timed = 'segments' in payload
+    fields = {'kind', 'seed'}
+    fields.update(('segments',) if timed else ('prompt', 'seconds'))
     if rig:
         fields.update(('asset_id', 'profile_id'))
     if set(payload) != fields:
@@ -46,9 +48,15 @@ def generate_character_motion(payload):
         profile = read(profile_path(payload['asset_id'], payload['profile_id']))
 
     with worker_lock():
-        motion = generate(payload['prompt'], payload['seconds'], payload['seed'])
+        if timed:
+            from segmented_motion import generate as generate_segments
+            motion = generate_segments(payload['segments'], payload['seed'])
+        else:
+            motion = generate(payload['prompt'], payload['seconds'], payload['seed'])
         response = dict(fps=motion['fps'], frames=len(motion['root_positions']),
                         backend=motion['backend'], seed=motion['seed'])
+        if timed:
+            response['segments'] = motion['segments']
         if not rig:
             return dict(response, joint_names=motion['joint_names'],
                         joint_positions=motion['joint_positions'].tolist())
@@ -60,7 +68,8 @@ def generate_character_motion(payload):
             staging.mkdir()
             report = export_motion(character, profile, motion, staging / 'character.glb')
             save(staging / 'receipt.json', dict(request=payload, export=report,
-                 model_sha256=motion['model_sha256'], runtime_revision=motion['runtime_revision']))
+                 model_sha256=motion['model_sha256'], runtime_revision=motion['runtime_revision'],
+                 binary_sha256=motion['binary_sha256']))
             staging.rename(OUTPUTS / clip_id)
         return dict(response, animation_index=report['animation_index'],
                     url=f'/files/prompt-character-clips/{clip_id}/character.glb')
@@ -74,7 +83,8 @@ def handle_generation(handler):
     if handler.headers.get('Content-Type') != 'application/json':
         return handler.respond(415, {'error': 'Expected a JSON request.'})
     try:
-        result = generate_character_motion(json.loads(_body(handler, 8192)))
+        # JSON may encode each non-ASCII prompt character as a six-byte escape.
+        result = generate_character_motion(json.loads(_body(handler, 32768)))
     except (ValueError, KeyError, TypeError) as error:
         return handler.respond(400, {'error': str(error)})
     except RuntimeError as error:
