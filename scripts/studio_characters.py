@@ -3,6 +3,7 @@ import hashlib
 import re
 import shutil
 import threading
+import tempfile
 import uuid
 from pathlib import Path
 from strep import ROOT, read, save, sha256, now
@@ -22,7 +23,11 @@ def bundled_fixture(digest):
         paths=[fixture['file'],fixture['profile'],*fixture['attachments'].values()]
         if any(not (ROOT/p).resolve().is_relative_to((ROOT/'assets/characters').resolve()) for p in paths):
             raise ValueError('Bundled fixture path escapes character assets')
-        if sha256(ROOT/fixture['file'])!=digest:raise ValueError('Bundled fixture changed')
+        # Public source checkouts omit the GLB. The uploaded bytes already match
+        # the catalog digest; verify the bundled copy too whenever it exists.
+        bundled = ROOT / fixture['file']
+        if bundled.exists() and sha256(bundled) != digest:
+            raise ValueError('Bundled fixture changed')
         return fixture
     return None
 
@@ -93,17 +98,18 @@ def import_bytes(data, filename):
         if (ASSETS / digest / 'asset.json').exists():
             return details(digest)
         ASSETS.mkdir(parents=True, exist_ok=True)
-        temp = ASSETS / ('_incoming-' + uuid.uuid4().hex + '.glb')
-        try:
-            temp.write_bytes(data); document, binary = read_asset(temp)
+        with tempfile.TemporaryDirectory(prefix='_incoming-', dir=ASSETS) as staging:
+            folder = Path(staging) / 'character'
+            folder.mkdir()
+            staged_glb = folder / 'character.glb'
+            staged_glb.write_bytes(data)
+            document, binary = read_asset(staged_glb)
             if len(document.get('nodes', [])) > 512 or any(len(s.get('joints', [])) > 256 for s in document.get('skins', [])):
                 raise ValueError('Studio import supports up to 512 nodes and 256 skin joints')
             primitives = [p for mesh in document.get('meshes', []) for p in mesh.get('primitives', [])]
             if len(primitives) > 64 or sum(document['accessors'][p['attributes']['POSITION']]['count'] for p in primitives) > 250000:
                 raise ValueError('Studio import supports up to 64 primitives and 250,000 mesh vertices')
             rig = RigAsset(document, binary); inventory = rig.inventory()
-            folder = ASSETS / digest; folder.mkdir(exist_ok=False)
-            temp.replace(folder / 'character.glb')
             save(folder / 'inventory.json', inventory)
             profile = dict(schema='strep-rig-profile-v1', character_sha256=digest, reference_pose='default_nodes',
                            mapping=suggest_mapping(inventory), world_offset_m=[0,0,0], axis_alignment_xyzw={},
@@ -122,8 +128,14 @@ def import_bytes(data, filename):
                 nodes=len(document['nodes']), joints=len(rig.joints), vertices=sum(p['vertices'] for p in inventory['primitives']),
                 recognized_fixture=bool(fixture), license_metadata=fixture['license_metadata'] if fixture else 'User-supplied local asset; license metadata not supplied',
                 importer_sha256=sha256(ROOT / 'scripts/rig_asset.py')))
-        finally:
-            temp.unlink(missing_ok=True)
+            destination = ASSETS / digest
+            try:
+                folder.rename(destination)
+            except OSError:
+                # A second Studio process may have published the same verified
+                # asset since our initial lookup. Keep its saved name/profile.
+                if not (destination / 'asset.json').is_file():
+                    raise
     return details(digest)
 
 

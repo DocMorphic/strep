@@ -41,6 +41,34 @@ def test_unreal_style_mapping_suggestions_remain_unambiguous():
     assert 'Spine2' not in chars.suggest_mapping(inventory)
 
 
+def test_catalog_upload_needs_no_duplicate_payload_and_can_retry(tmp_path, monkeypatch):
+    from test_native_rig_transfer import fixture
+    glb, profile = fixture(tmp_path / 'fixture', 'user')
+    root = tmp_path / 'checkout'
+    char_dir = root / 'assets/characters'
+    char_dir.mkdir(parents=True)
+    (root / 'scripts').mkdir()
+    shutil.copyfile(ROOT / 'scripts/rig_asset.py', root / 'scripts/rig_asset.py')
+    shutil.copyfile(profile, char_dir / 'profile.json')
+    save(char_dir / 'catalog.json', dict(characters=[dict(
+        file='assets/characters/fixture.glb', sha256=sha256(glb),
+        profile='assets/characters/profile.json', license_metadata='test asset',
+        attachments={'LICENSE.md': 'assets/characters/LICENSE.md'})]))
+    monkeypatch.setattr(chars, 'ROOT', root)
+    monkeypatch.setattr(chars, 'ASSETS', root / 'reports/characters')
+    with pytest.raises(FileNotFoundError):
+        chars.import_bytes(glb.read_bytes(), 'character.glb')
+    assert not list(chars.ASSETS.iterdir())
+    (char_dir / 'LICENSE.md').write_text('test attribution')
+    (char_dir / 'fixture.glb').write_bytes(b'changed')
+    with pytest.raises(ValueError, match='Bundled fixture changed'):
+        chars.import_bytes(glb.read_bytes(), 'character.glb')
+    (char_dir / 'fixture.glb').unlink()
+    result = chars.import_bytes(glb.read_bytes(), 'character.glb')
+    assert result['recognized_fixture'] and result['id'] == sha256(glb)
+    assert (chars.ASSETS / result['id'] / 'LICENSE.md').read_text() == 'test attribution'
+
+
 def test_profiles_are_immutable_and_hash_bound(store):
     asset=chars.import_bytes(store,'character.glb');profile=asset['profile']
     first=chars.save_profile(dict(asset_id=asset['id'],profile=profile))
