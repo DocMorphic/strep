@@ -58,6 +58,17 @@ def test_original_copy_and_complete_last_joint_neighbor():
     assert bad['speed_rows'][-1,-1]<0
 
 
+def test_unchanged_tracks_have_zero_correction_alongside_a_tiny_edit():
+    clock, source, _, times = fixture()
+    candidate = source.copy()
+    candidate[2, 1, 0] += 1e-12
+    result = CorrectionCurve(clock, source, times).evaluate(candidate, [25]*3, [40]*3)
+    for metric in ('angles_degrees', 'rates_degrees_s'):
+        values = result[metric]
+        assert np.all(values[:, [0, 2]] == 0.)
+        assert values[:, 1].max() > 1e-11
+
+
 @pytest.mark.parametrize('fault',['clock_empty','clock_repeat','clock_nan','shape','times_repeat','times_outside','times_bool','quaternion_zero','quaternion_nan','budget','budget_bool'])
 def test_invalid_complete_inputs_reject(fault):
     clock,source,changed,times=fixture();kwargs={}

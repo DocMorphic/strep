@@ -87,7 +87,11 @@ class CorrectionCurve:
                 or np.any(caps <= 0) or np.any(caps > 180)
                 or np.any(limits <= 0) or np.any(limits > 1e6)):
             raise ValueError('Explicit positive bounded original caps and speed limits for every joint required')
+        candidate = np.asarray(candidate)
         correction = self.original_inverse*Rotation.from_quat(self.sample(candidate).reshape(-1,4))
+        # Identical keys give identical motion on this joint throughout the curve.
+        # Avoid amplifying quaternion-product roundoff on adjacent sample times.
+        unchanged_joints = np.all(candidate == self.reference, axis=(0, 2))
         angles = np.rad2deg(correction.magnitude()).reshape(len(self.times), joints)
         # Keep the already-normalized Rotation objects, as the scalar audit
         # does. A second as_quat/from_quat normalization perturbs differences
@@ -96,7 +100,10 @@ class CorrectionCurve:
         following = correction[joints:]
         with np.errstate(over='raise', divide='raise', invalid='raise'):
             try:
-                rates = np.rad2deg((previous.inv()*following).magnitude()).reshape(-1,joints)/np.diff(self.times)[:,None]
+                displacements = np.rad2deg((previous.inv()*following).magnitude()).reshape(-1,joints)
+                angles[:, unchanged_joints] = 0.
+                displacements[:, unchanged_joints] = 0.
+                rates = displacements/np.diff(self.times)[:,None]
                 angular_rows = 1.-(angles/caps)**2
                 speed_rows = 1.-(rates/limits)**2
             except FloatingPointError as error:
