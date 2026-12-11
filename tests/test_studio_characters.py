@@ -97,9 +97,16 @@ def test_catalog_upload_needs_no_duplicate_payload_and_can_retry(tmp_path, monke
     assert result['recognized_fixture'] and result['id'] == sha256(glb)
     assert (chars.ASSETS / result['id'] / 'LICENSE.md').read_text() == 'test attribution'
 
-    # A store created before this catalog entry should get the new metadata
-    # on reimport, without losing an explicitly saved calibration.
     folder = chars.asset_folder(result['id'])
+    # Renew a previous release's incomplete automatic draft by reuploading.
+    save(folder / 'asset.json', dict(read(folder / 'asset.json'), recognized_fixture=False))
+    save(folder / 'draft-profile.json', dict(result['profile'], mapping={}))
+    refreshed = chars.import_bytes(glb.read_bytes(), 'reimport.glb')
+    assert refreshed['profile_id'] is None
+    assert refreshed['profile']['mapping'] == result['profile']['mapping']
+    assert sha256(folder / 'character.glb') == result['id']
+
+    # An explicitly saved calibration still takes priority over that draft.
     custom = dict(result['profile'], world_offset_m=[0,.1,0])
     saved = chars.save_profile(dict(asset_id=result['id'], profile=custom))
     save(folder / 'asset.json', dict(read(folder / 'asset.json'), recognized_fixture=False))
