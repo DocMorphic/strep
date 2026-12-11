@@ -118,9 +118,14 @@ def append_accessor(document, binary, array, kind):
     return index
 
 
-def write_glb(path, document, binary):
+def write_glb(path, document, binary, *, preserve_buffer_metadata=False):
     document = copy.deepcopy(document)
-    document['buffers'] = [{'byteLength': len(binary)}]
+    if preserve_buffer_metadata:
+        if len(document['buffers']) != 1 or 'uri' in document['buffers'][0]:
+            raise ValueError('Expected one existing embedded GLB buffer')
+        document['buffers'][0]['byteLength'] = len(binary)
+    else:
+        document['buffers'] = [{'byteLength': len(binary)}]
     encoded = json.dumps(document, separators=(',', ':'), allow_nan=False).encode()
     encoded += b' ' * (-len(encoded) % 4)
     binary = bytes(binary) + b'\0' * (-len(binary) % 4)
