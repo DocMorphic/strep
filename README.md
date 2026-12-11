@@ -6,6 +6,10 @@ Generate editable clips from action descriptions and timed sequences, transfer m
 
 **Active development; not release-ready.** The unchanged generation checkpoint is the baseline. Successful generation, a numerical correction or an engine import does not establish realistic motion. The [single full-project goal](docs/project-goal.md) stays active until the [release requirements](benchmarks/project-release-v1.json) are actually met.
 
+## Animate an uploaded character on macOS
+
+Studio's **Characters → Animate an uploaded character** opens a local editor for rigged humanoid GLBs and front-facing transparent PNGs. Enter a movement in English, preview the result on your character, then export an animated GLB or a transparent sprite sheet. This CPU workflow uses a separately installed 33 MB SprongMotion model. [Setup and supported files](docs/uploaded-character-motion.md)
+
 ## Use the development workspace
 
 Development uses Windows, Python 3.10, NVIDIA CUDA/PyTorch, Node.js for viewers and a separately acquired Kimodo installation. Start with the [setup runbook](docs/baseline-runbook.md), [pinned source/model revisions](benchmarks/sources.lock.json), [source preparation](docs/source-preparation-v1.md) and [Studio workflow](docs/action-studio.md). Dated study documents describe their own checkpoints. A fully verified clean-clone installer is unfinished.
@@ -36,7 +40,7 @@ These development workflows retain failures and their stated limits. Scene conta
 
 ## Source checks
 
-The [public source-check workflow](docs/model-free-source-checks.md) declares 631 Python test modules and 49 Node suites on Linux and Windows, plus separate native CPU fixture jobs. It does not need motion checkpoints or local study outputs. Inference, engine, full-system and human-quality evaluation are separate. Some additional tests need acquired model/rig fixtures or Godot; a full fresh-clone suite pass is not established.
+The [public source-check workflow](docs/model-free-source-checks.md) declares 665 Python test modules and 54 Node suites on Linux and Windows, plus separate native CPU fixture jobs. It does not need motion checkpoints or local study outputs. Inference, engine, full-system and human-quality evaluation are separate. Some additional tests need acquired model/rig fixtures or Godot; a full fresh-clone suite pass is not established.
 
 | Path | Contents |
 |---|---|
