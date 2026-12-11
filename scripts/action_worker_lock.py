@@ -29,17 +29,21 @@ def worker_lock():
         except OSError as exc:
             if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):raise
             raise RuntimeError('Another local action job is running') from exc
-        _owner.path = path.resolve()
+        owner_pid = os.getpid()
+        _owner.identity = (owner_pid, path.resolve())
         try:yield
         finally:
-            _owner.path = None
-            _lock(stream, False)
+            _owner.identity = None
+            # A fork shares the open file description. Only the original
+            # process may release the parent's flock when unwinding this scope.
+            if os.getpid() == owner_pid:
+                _lock(stream, False)
 
 
 @contextmanager
 def worker_verification_lock():
     """Reuse only this thread's live lock for nested read-only verification."""
-    if getattr(_owner, 'path', None) == (ROOT/'.cache/action-worker.lock').resolve():
+    if getattr(_owner, 'identity', None) == (os.getpid(), (ROOT/'.cache/action-worker.lock').resolve()):
         yield
     else:
         with worker_lock():yield

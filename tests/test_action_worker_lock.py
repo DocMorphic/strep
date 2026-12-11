@@ -1,5 +1,6 @@
 """Real OS contention and process-exit release without models or private assets."""
 import errno
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -113,3 +114,31 @@ def test_nested_verification_reuses_only_owning_thread(root):
     with locks.worker_verification_lock():
         assert locks.worker_busy()
     assert not locks.worker_busy()
+
+
+@pytest.mark.skipif(not hasattr(os, 'fork'), reason='POSIX fork semantics')
+def test_forked_process_cannot_reuse_or_release_parent_lock(root):
+    script = '''
+import os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import action_worker_lock as locks
+locks.ROOT = Path(sys.argv[2])
+held = locks.worker_lock()
+held.__enter__()
+child = os.fork()
+if child == 0:
+    try:
+        with locks.worker_verification_lock():
+            os._exit(1)
+    except RuntimeError:
+        pass
+    held.__exit__(None, None, None)
+    os._exit(0)
+assert os.waitpid(child, 0) == (child, 0)
+assert locks.worker_busy()
+held.__exit__(None, None, None)
+assert not locks.worker_busy()
+'''
+    subprocess.run([sys.executable, '-c', script, str(Path(locks.__file__).parent),
+                    str(root)], check=True, timeout=15)
