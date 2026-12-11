@@ -1,0 +1,160 @@
+// Run against a provisioned Studio and two local character files.
+// node scripts/smoke_timed_character_motion.mjs <rig.glb> <image.png> <output> [Studio URL]
+import assert from 'node:assert/strict';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { createHash } from 'node:crypto';
+
+const [rig, image, output, url = 'http://127.0.0.1:8768/animate'] = process.argv.slice(2);
+if (!rig || !image || !output) throw Error('Provide the character GLB, transparent PNG and output directory.');
+const { chromium } = await import(process.env.STREP_PLAYWRIGHT_MODULE || 'playwright');
+const browser = await chromium.launch({
+  executablePath: process.env.STREP_CHROMIUM_BINARY || undefined,
+  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+});
+const page = await browser.newPage({ viewport: { width: 1370, height: 850 }, deviceScaleFactor: 1 });
+page.setDefaultTimeout(90000);
+const errors = [];
+page.on('pageerror', (error) => errors.push(error.message));
+const prompts = ['Run forward.', 'Do a forward roll.', 'Get back up and stand.'];
+const parts = page.locator('#parts .part');
+const digest = (data) => createHash('sha256').update(data).digest('hex');
+
+async function generate(kind, runSeconds) {
+  await parts.locator('.part-seconds').nth(0).fill(String(runSeconds));
+  const seconds = [runSeconds, 1.5, 1.5];
+  const boundaries = [0, runSeconds * 20, (runSeconds + 1.5) * 20, (runSeconds + 3) * 20];
+  const schedule = prompts.map((prompt, i) => ({
+    prompt, seconds: seconds[i], seed: 27 + i, start_frame: boundaries[i], end_frame: boundaries[i + 1]
+  }));
+  const posted = page.waitForResponse((response) =>
+    response.url().endsWith('/api/character-motion') && response.request().method() === 'POST');
+  await page.locator('#generate').click();
+  const response = await posted;
+  const data = await response.json();
+  assert.ok(response.ok(), JSON.stringify(data));
+  const request = response.request().postDataJSON();
+  assert.equal(request.kind, kind);
+  assert.deepEqual(request.segments, schedule.map(({prompt, seconds}) => ({prompt, seconds})));
+  assert.equal(request.seed, 27);
+  assert.ok(!('prompt' in request) && !('seconds' in request));
+  assert.deepEqual(data.segments, schedule);
+  assert.equal(data.fps, 20);
+  assert.equal(data.frames, boundaries.at(-1));
+  await page.waitForFunction((last) => {
+    const seek = document.getElementById('seek');
+    return !seek.disabled && Number(seek.max) === last;
+  }, data.frames - 1);
+  for (const [i, part] of schedule.entries()) {
+    for (const frame of [part.start_frame, part.end_frame - 1]) {
+      await seek(frame);
+      assert.equal(await page.locator('#activePart').innerText(), 'Part ' + (i + 1) + ' · ' + part.prompt);
+    }
+  }
+  return data;
+}
+
+async function seek(frame) {
+  await page.locator('#seek').evaluate((slider, frame) => {
+    slider.value = String(frame);
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+  }, frame);
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+}
+
+async function download(id, name) {
+  const link = page.locator(id);
+  await link.waitFor({state: 'visible'});
+  const received = page.waitForEvent('download');
+  await link.click();
+  const file = await received;
+  assert.equal(await file.failure(), null);
+  const path = join(output, name);
+  await file.saveAs(path);
+  return readFile(path);
+}
+
+function gltf(bytes) {
+  assert.equal(bytes.toString('utf8', 0, 4), 'glTF');
+  return JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)));
+}
+
+function firstInversion(reply) {
+  const head = reply.joint_names.indexOf('head'), pelvis = reply.joint_names.indexOf('pelvis');
+  assert.ok(head >= 0 && pelvis >= 0);
+  return reply.joint_positions.findIndex((pose) => pose[head][1] < pose[pelvis][1]);
+}
+
+try {
+  await mkdir(output, {recursive: true});
+  await page.goto(url);
+  await page.locator('#file').setInputFiles(rig);
+  await page.locator('#threeCanvas').waitFor({state: 'visible'});
+  await page.locator('#timedMode').check();
+  await page.locator('#addPart').click();
+  for (const [i, prompt] of prompts.entries()) await parts.locator('.part-prompt').nth(i).fill(prompt);
+  for (const i of [1, 2]) await parts.locator('.part-seconds').nth(i).fill('1.5');
+  await page.locator('#seed').fill('27');
+  const generated = await generate('rig', 2);
+  const stem = basename(rig).replace(/\.glb$/i, '').replaceAll('_', '-');
+  const bytes = await download('#download', stem + '-timed.glb');
+  const original = gltf(await readFile(rig)), exported = gltf(bytes);
+  const prior = original.animations || [];
+  assert.deepEqual(exported.animations.slice(0, -1), prior);
+  assert.deepEqual(exported.meshes, original.meshes);
+  assert.deepEqual(exported.skins, original.skins);
+  assert.equal(generated.animation_index, prior.length);
+  assert.deepEqual(exported.animations.at(-1).extras.strep_timeline,
+    {fps: generated.fps, frames: generated.frames, segments: generated.segments});
+
+  if (process.env.STREP_CAPTURE_TIMED_FRAMES === '1') {
+    const canvas = page.locator('#threeCanvas');
+    const box = await canvas.boundingBox();
+    // Orbit to profile so forward movement and the rotation remain distinguishable.
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await page.mouse.move(x, y); await page.mouse.down();
+    await page.mouse.move(x + box.height * 0.23, y + 5, {steps: 12});
+    await page.mouse.up();
+    await mkdir(join(output, 'frames'), {recursive: true});
+    for (let frame = 0; frame < generated.frames; frame += 2) {
+      await seek(frame);
+      await canvas.screenshot({path: join(output, 'frames', String(frame).padStart(3, '0') + '.png')});
+    }
+  }
+
+  const longerRig = await generate('rig', 3);
+  const longerBytes = await download('#download', stem + '-run-3s.glb');
+  const longer = gltf(longerBytes);
+  assert.deepEqual(longer.animations.slice(0, -1), prior);
+  assert.deepEqual(longer.animations.at(-1).extras.strep_timeline,
+    {fps: longerRig.fps, frames: longerRig.frames, segments: longerRig.segments});
+  await page.locator('#file').setInputFiles(image);
+  await page.locator('#pinView').waitFor({state: 'visible'});
+  const twoSeconds = await generate('image', 2);
+  await page.locator('#makeSheet').click();
+  const manifest = JSON.parse(await download('#manifest', 'image-frames.json'));
+  assert.deepEqual(manifest.segments, twoSeconds.segments);
+  assert.equal(manifest.frames.length, twoSeconds.frames);
+  const atlas = await download('#sheet', 'image-sprites.png');
+  assert.equal(atlas.readUInt32BE(0), 0x89504e47);
+  const threeSeconds = await generate('image', 3);
+  assert.notDeepEqual(twoSeconds.joint_positions[50], threeSeconds.joint_positions[50]);
+  const inversions = [twoSeconds, threeSeconds].map(firstInversion);
+  for (const [i, reply] of [twoSeconds, threeSeconds].entries()) {
+    const roll = reply.segments[1];
+    assert.ok(inversions[i] >= roll.start_frame && inversions[i] < roll.end_frame,
+      'The first inversion should land inside its specified roll interval');
+  }
+  assert.deepEqual(errors, []);
+  const checks = {
+    rig: {file: basename(rig), sha256: digest(bytes), originalClips: prior.length,
+          frames: generated.frames, segments: generated.segments, retimedSha256: digest(longerBytes)},
+    sprite: {file: basename(image), frames: manifest.frames.length, atlasSha256: digest(atlas)},
+    runTimingChange: {rollStarts: [twoSeconds.segments[1].start_frame, threeSeconds.segments[1].start_frame],
+                      firstUpsideDownFrame: inversions, fps: twoSeconds.fps}
+  };
+  await writeFile(join(output, 'browser-checks.json'), JSON.stringify(checks, null, 2) + '\n');
+  console.log(JSON.stringify(checks, null, 2));
+} finally {
+  await browser.close();
+}

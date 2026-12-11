@@ -665,7 +665,8 @@
     "tests/test_surface_clip_scene_source.py",
     "tests/test_prompt_rig_export.py",
     "tests/test_sprong_motion.py",
-    "tests/test_studio_prompt_motion.py"
+    "tests/test_studio_prompt_motion.py",
+    "tests/test_segmented_motion.py"
   ],
   "node_tests": [
     "tests/test_rig_contact_playback_editor.mjs",

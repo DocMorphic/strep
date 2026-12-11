@@ -16,6 +16,18 @@ npm ci --ignore-scripts --prefix assets/viewer
 
 The installer verifies the pinned runtime revision and model checksum, compiles the CPU executable, and retains the license files under `.local/sprong-motion/`. The original Kimodo research pipeline has its own setup and evidence. [SprongMotion model and limitations](https://huggingface.co/SegerEnd/SprongMotion-14M) · [CPU runtime and license](https://github.com/SegerEnd/sprongmotion-runtime)
 
+## Timing individual movements
+
+Choose **Timed parts** in the editor and give each part a movement and a duration. For the KayKit Skeleton Minion example, enter the following and set **Seed** to **27**.
+
+| Time in the exported clip | Movement | Seconds |
+| --- | --- | --- |
+| 0–2 s | Run forward. | 2 |
+| 2–3.5 s | Do a forward roll. | 1.5 |
+| 3.5–5 s | Get back up and stand. | 1.5 |
+
+Use 2–8 parts, each at least 0.5 seconds, in 0.1-second steps, up to 10 seconds total. SprongMotion generates the parts on one continuous timeline with the neighboring motion as context. The editor checks the model's actual frame boundaries. Scrubbing shows which instruction owns the selected frame. The GLB animation stores the instructions and frame ranges in `extras.strep_timeline`. The sprite-sheet JSON stores them in `segments`. The start frame is inclusive and the end frame is exclusive. A final held GLB key sets the exact requested playback length for game engines. Run the setup command again after upgrading from the single-prompt CPU backend so Studio can use the updated runtime bridge.
+
 ## Rigged 3D characters
 
 Upload a self-contained, single-skin humanoid GLB (up to 32 MiB). The existing Strep importer checks the rig and proposes a bone mapping. Review or assign the required bones in **Character bone mapping** before generating. The exporter maps the generated joint rotations and pelvis movement to the supplied character. It reopens the GLB and compares every stored pose with the intended transfer. The downloadable file retains the character's original mesh, materials, skin and existing clips, then adds a new animation. The input limits for scales, compression, morphs and supported rigs are described in [Studio character support](studio-characters-v1.md).
@@ -41,3 +53,17 @@ A fresh GitHub checkout at `d9cdc8aa` passed both browser workflows on the same 
 Three additional 3D uploads passed on the same Mac. In a clean checkout, Studio recognized 18 bones on KayKit's Skeleton Minion without manual edits. The prompt “A skeleton takes a step forward and waves with its left hand” produced a three-second clip and kept the character's 95 existing animations. Both Quaternius Superhero rigs mapped 19 bones and exported a two-second clip with 14 changing rotation tracks each. The exporter verified the original character data in both files.
 
 On the prompt “Run forward, roll, then get back up,” a five-second KayKit export at seed 27 showed a short lead-in, a forward roll and a return to standing. Across the 100 exported frames, the pelvis traveled 0.96 m horizontally, the head passed below the pelvis for 25 frames, and the head-to-pelvis line finished 13° from vertical. The run-up was slight. The requested sequence works as a first pass and still calls for an animator's timing judgment.
+
+The timed example above retained all 95 original animations. Godot 4.7.2 played the new clip for exactly 5.00 seconds. The pelvis advanced 2.96 m during the first two seconds, and the skeleton changed which foot led seven times. Its head first passed below its pelvis at 2.55 s, compared with 0.90 s in the earlier single-prompt clip at the same seed. The pelvis rose another 0.16 m during recovery. When only the run duration increased to 3 s, the exported skeleton traveled 4.15 m before the roll and first inverted at 3.60 s.
+
+In a separate paired test on seeds 0–9 with the shorter instructions “run forward”, “roll forward”, “get back up”, all ten timed exports passed the run and roll checks. Five also passed the recovery check. Five dipped upside down again late in recovery. With one sentence and the same seeds, none passed the two-second run check. The checks measure motion on the exported rig. The run needs at least 1 m travel, alternating foot leads and no inversion. The roll needs at least three inverted frames. Recovery needs at least 0.12 m of pelvis rise, no late inversion and a final torso within 25° of upright. The test uses one rig and one sequence.
+
+Changing the second instruction to a sideways roll also moved some bones during the earlier run by up to 17 cm at seed 27. Today's timing controls preserve the schedule. Preserving an approved pose or foot plant through a subsequent edit needs a separate constraint. [NVIDIA comparison and evaluation protocol](nvidia-motion-comparison.md)
+
+Replay the exported-character comparison on the original KayKit file with the same Python environment as Studio.
+
+```sh
+.local/character-motion/bin/python scripts/benchmark_timed_run_roll.py /path/to/Skeleton_Minion.glb
+```
+
+The command prints the individual seeds, thresholds, export hashes and measurements as JSON. To verify the browser controls and both download formats, run `node scripts/smoke_timed_character_motion.mjs <rig.glb> <character.png> <output-directory>` against the local Studio with Playwright available.

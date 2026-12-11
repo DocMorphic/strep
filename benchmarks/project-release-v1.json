@@ -114,6 +114,11 @@
       "status": "in_progress",
       "release_evidence": [],
       "development_evidence": [
+        "docs/uploaded-character-motion.md",
+        "reports/timed-kaykit/browser-checks.json",
+        "reports/timed-kaykit/run-3s-check.json",
+        "reports/timed-kaykit/godot/result.json",
+        "reports/mac-timed-core/sweep/paired.json",
         "docs/scene-retime-v1.md",
         "reports/scene-retime-import-v1/completion.json",
         "reports/scene-retime-import-v1/current-runtime-check/verification.json",
