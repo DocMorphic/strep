@@ -1,31 +1,87 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Animate a character · Strep</title><link rel="stylesheet" href="/character-motion.css">
-<script type="importmap">{"imports":{"three":"/assets/build/three.module.js","three/addons/":"/assets/examples/jsm/"}}</script>
-</head><body>
-<header><a href="/studio">Strep Studio</a><span>Character animation</span></header>
-<main><section class="workspace" aria-label="Character preview">
-  <div class="workspace-bar"><strong id="assetName">Preview</strong><span id="format"></span></div>
-  <div class="stage" id="stage">
-    <div id="empty"><h2>Add your character</h2><p>Choose a rigged humanoid GLB or a front-facing transparent PNG with the arms and legs apart.</p><button class="choose" type="button">Choose file</button></div>
-    <canvas id="threeCanvas" aria-label="3D character preview" hidden></canvas>
-    <svg id="pinView" aria-label="Character joint placement" hidden></svg>
-    <canvas id="spriteCanvas" aria-label="Generated character animation" hidden></canvas>
-  </div>
-  <div class="transport"><button id="play" disabled>Play</button><input id="seek" aria-label="Animation frame" type="range" min="0" max="0" value="0" disabled><output id="time">0.00 s</output></div>
-</section>
-<aside><h1>Animate a character</h1>
-<input id="file" type="file" accept=".glb,.png,image/png,model/gltf-binary" hidden>
-<button class="choose" id="replace" hidden>Change character</button>
-<details id="mappingPanel" hidden><summary>Character bone mapping</summary><div id="mapping"></div></details>
-<div id="pins" hidden><button id="editPins" type="button">Adjust joints</button><p class="hint" id="pinHint">Drag the joints onto the character. Tab to a joint and use the arrow keys to fine-tune it.</p></div>
-<form id="generateForm"><label for="prompt">Describe the movement</label>
-<textarea id="prompt" maxlength="512" placeholder="The character raises a hand and waves twice." required></textarea>
-<div class="pair"><label>Seconds<input id="seconds" type="number" value="3" min="0.5" max="10" step=".1" required></label>
-<label>Seed<input id="seed" type="number" value="7" min="0" max="2147483647" step="1" required></label></div>
-<button id="generate" class="primary" disabled>Generate animation</button></form>
-<p id="status" role="status" aria-live="polite"></p>
-<div id="exports" hidden><a id="download" class="download" hidden>Download animated GLB</a><button type="button" class="download" id="makeSheet" hidden>Export PNG sprite sheet</button><a id="sheet" hidden>Download PNG</a><a id="manifest" hidden>Download frame data</a></div>
-<div class="engine"><span class="dot" id="engineDot"></span><span id="engine">Checking local model…</span></div>
-</aside></main><script type="module" src="/character-motion.mjs"></script>
-</body></html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Animate a character · Strep</title>
+    <link rel="stylesheet" href="/character-motion.css" />
+    <script type="importmap">
+      { "imports": { "three": "/assets/build/three.module.js", "three/addons/": "/assets/examples/jsm/" } }
+    </script>
+  </head>
+  <body>
+    <header><a href="/studio">Strep Studio</a><span>Character animation</span></header>
+    <main>
+      <section class="workspace" aria-label="Character preview">
+        <div class="workspace-bar"><strong id="assetName">Preview</strong><span id="format"></span></div>
+        <div class="stage" id="stage">
+          <div id="empty">
+            <h2>Add your character</h2>
+            <p>
+              Choose a rigged humanoid GLB or a front-facing transparent PNG with the arms and legs apart.
+            </p>
+            <button class="choose" type="button">Choose file</button>
+          </div>
+          <canvas id="threeCanvas" aria-label="3D character preview" hidden></canvas>
+          <svg id="pinView" aria-label="Character joint placement" hidden></svg>
+          <canvas id="spriteCanvas" aria-label="Generated character animation" hidden></canvas>
+        </div>
+        <div class="transport">
+          <button id="play" disabled>Play</button
+          ><input
+            id="seek"
+            aria-label="Animation frame"
+            type="range"
+            min="0"
+            max="0"
+            value="0"
+            disabled
+          /><output id="time">0.00 s</output>
+        </div>
+      </section>
+      <aside>
+        <h1>Animate a character</h1>
+        <input id="file" type="file" accept=".glb,.png,image/png,model/gltf-binary" hidden />
+        <button class="choose" id="replace" hidden>Change character</button>
+        <details id="mappingPanel" hidden>
+          <summary>Character bone mapping</summary>
+          <div id="mapping"></div>
+        </details>
+        <div id="pins" hidden>
+          <button id="editPins" type="button">Adjust joints</button>
+          <p class="hint" id="pinHint">
+            Drag the joints onto the character. Tab to a joint and use the arrow keys to fine-tune it.
+          </p>
+        </div>
+        <form id="generateForm">
+          <label for="prompt">Describe the movement</label>
+          <textarea
+            id="prompt"
+            maxlength="512"
+            placeholder="The character raises a hand and waves twice."
+            required
+          ></textarea>
+          <div class="pair">
+            <label
+              >Seconds<input id="seconds" type="number" value="3" min="0.5" max="10" step=".1" required
+            /></label>
+            <label
+              >Seed<input id="seed" type="number" value="7" min="0" max="2147483647" step="1" required
+            /></label>
+          </div>
+          <button id="generate" class="primary" disabled>Generate animation</button>
+        </form>
+        <p id="status" role="status" aria-live="polite"></p>
+        <div id="exports" hidden>
+          <a id="download" class="download" hidden>Download animated GLB</a
+          ><button type="button" class="download" id="makeSheet" hidden>Export PNG sprite sheet</button
+          ><a id="sheet" hidden>Download PNG</a><a id="manifest" hidden>Download frame data</a>
+        </div>
+        <div class="engine">
+          <span class="dot" id="engineDot"></span><span id="engine">Checking local model…</span>
+        </div>
+      </aside>
+    </main>
+    <script type="module" src="/character-motion.mjs"></script>
+  </body>
+</html>

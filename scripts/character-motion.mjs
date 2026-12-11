@@ -1,18 +1,35 @@
-import {defaultImageRig, imageJoints, imageBones, prepareImageCharacter, renderImagePose} from './character-image-rig.mjs';
-import {layoutImageSheet, exportImageSpriteSheet} from './character-image-export.mjs';
+import {
+  defaultImageRig,
+  imageJoints,
+  imageBones,
+  prepareImageCharacter,
+  renderImagePose
+} from './character-image-rig.mjs';
+import { layoutImageSheet, exportImageSpriteSheet } from './character-image-export.mjs';
 
-const $ = id => document.getElementById(id);
+const $ = (id) => document.getElementById(id);
 const svgNS = 'http://www.w3.org/2000/svg';
-const modelPins = {pelvis:'pelvis', neck:'neck', head:'head'};
-for (const [side, prefix] of [['left','l_'],['right','r_']]) {
-  for (const part of ['Shoulder','Elbow','Wrist','Hip','Knee','Ankle'])
+const modelPins = { pelvis: 'pelvis', neck: 'neck', head: 'head' };
+for (const [side, prefix] of [
+  ['left', 'l_'],
+  ['right', 'r_']
+]) {
+  for (const part of ['Shoulder', 'Elbow', 'Wrist', 'Hip', 'Knee', 'Ankle'])
     modelPins[side + part] = prefix + part.toLowerCase();
 }
-let asset, clip, preview, ticket = 0, running = false, installed = false, playing = false;
-let startTime = 0, viewFrame = -1;
+let asset,
+  clip,
+  preview,
+  ticket = 0,
+  running = false,
+  installed = false,
+  playing = false;
+let startTime = 0,
+  viewFrame = -1,
+  animationRequest;
 const urls = new Set();
 
-function status(message, error=false) {
+function status(message, error = false) {
   $('status').textContent = message;
   $('status').classList.toggle('error', error);
 }
@@ -22,241 +39,421 @@ async function request(path, options) {
   if (!response.ok) throw Error(data.error || 'Local request failed.');
   return data;
 }
-const post = (path, body) => request(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+const post = (path, body) =>
+  request(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
 function controls() {
   $('generate').disabled = !installed || !asset || running;
   $('file').disabled = running;
-  document.querySelectorAll('.choose, #editPins, #mapping select').forEach(el => {el.disabled = running;});
+  document.querySelectorAll('.choose, #editPins, #mapping select').forEach((el) => {
+    el.disabled = running;
+  });
   $('play').disabled = $('seek').disabled = !clip || running;
 }
-function stop() { playing = false; $('play').textContent = 'Play'; }
+function stop() {
+  playing = false;
+  cancelAnimationFrame(animationRequest);
+  $('play').textContent = 'Play';
+}
 function resetClip() {
-  stop(); clip = null; viewFrame = -1;
+  stop();
+  clip = null;
+  viewFrame = -1;
   for (const url of urls) URL.revokeObjectURL(url);
   urls.clear();
   $('exports').hidden = $('sheet').hidden = $('manifest').hidden = true;
   $('download').hidden = $('makeSheet').hidden = true;
   $('seek').value = $('seek').max = 0;
-  $('time').textContent = '0.00 s'; controls();
+  $('time').textContent = '0.00 s';
+  controls();
 }
 function showStage(id) {
-  for (const name of ['empty','threeCanvas','pinView','spriteCanvas']) $(name).toggleAttribute('hidden', name !== id);
+  for (const name of ['empty', 'threeCanvas', 'pinView', 'spriteCanvas'])
+    $(name).toggleAttribute('hidden', name !== id);
 }
 function element(name, attrs) {
-  const el = document.createElementNS(svgNS,name);
-  for (const [key,value] of Object.entries(attrs)) el.setAttribute(key,value);
+  const el = document.createElementNS(svgNS, name);
+  for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
   return el;
 }
 function drawPins() {
-  const {rig, pixels, url} = asset;
-  const {width:w, height:h} = pixels, view = $('pinView');
-  showStage('pinView'); $('pinHint').hidden = false; $('editPins').hidden = true;
-  view.setAttribute('viewBox', [0,0,w,h].join(' '));
-  const img = element('image', {href:url, width:w, height:h});
-  const lines = imageBones.map(() => element('line', {stroke:'#a7e8d2','stroke-width':1.4}));
-  const pins = imageJoints.map(name => {
-    const pin = element('circle', {r:Math.max(3, Math.min(w,h)*.014), fill:'#b0f4db',stroke:'#182e27',
-      'stroke-width':1.4,tabindex:0,role:'button','aria-label':name});
-    const title = element('title',{}); title.textContent = name; pin.append(title);
-    function move(x,y) {
-      rig.joints[name] = [Math.max(0, Math.min(1,x)),Math.max(0, Math.min(1,y))];
-      update(); status('Adjusted ' + name + '. Generate to use this pose.');
+  const { rig, pixels, url } = asset;
+  const { width: w, height: h } = pixels,
+    view = $('pinView');
+  showStage('pinView');
+  $('pinHint').hidden = false;
+  $('editPins').hidden = true;
+  view.setAttribute('viewBox', [0, 0, w, h].join(' '));
+  const img = element('image', { href: url, width: w, height: h });
+  const lines = imageBones.map(() => element('line', { stroke: '#a7e8d2', 'stroke-width': 1.4 }));
+  const pins = imageJoints.map((name) => {
+    const pin = element('circle', {
+      r: Math.max(3, Math.min(w, h) * 0.014),
+      fill: '#b0f4db',
+      stroke: '#182e27',
+      'stroke-width': 1.4,
+      tabindex: 0,
+      role: 'button',
+      'aria-label': name
+    });
+    const title = element('title', {});
+    title.textContent = name;
+    pin.append(title);
+    function move(x, y) {
+      rig.joints[name] = [Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))];
+      update();
+      status('Adjusted ' + name + '. Generate to use this pose.');
     }
-    pin.onpointerdown = event => { if (!running) {pin.setPointerCapture(event.pointerId); pin.focus();} };
-    pin.onpointermove = event => {
-      if (running || !pin.hasPointerCapture(event.pointerId)) return;
-      const p = new DOMPoint(event.clientX,event.clientY).matrixTransform(view.getScreenCTM().inverse());
-      move(p.x/w, p.y/h);
+    pin.onpointerdown = (event) => {
+      if (!running) {
+        pin.setPointerCapture(event.pointerId);
+        pin.focus();
+      }
     };
-    pin.onkeydown = event => {
-      const keys = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+    pin.onpointermove = (event) => {
+      if (running || !pin.hasPointerCapture(event.pointerId)) return;
+      const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(view.getScreenCTM().inverse());
+      move(p.x / w, p.y / h);
+    };
+    pin.onkeydown = (event) => {
+      const keys = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
       if (running || !keys[event.key]) return;
       event.preventDefault();
-      const [x,y] = rig.joints[name], [dx,dy] = keys[event.key];
-      move(x+dx/w, y+dy/h);
+      const [x, y] = rig.joints[name],
+        [dx, dy] = keys[event.key];
+      move(x + dx / w, y + dy / h);
     };
     return pin;
   });
   function update() {
-    imageJoints.forEach((name,i) => {const [x,y] = rig.joints[name]; pins[i].setAttribute('cx',x*w); pins[i].setAttribute('cy',y*h);});
-    imageBones.forEach(([a,b],i) => {
-      const [ax,ay] = rig.joints[a], [bx,by] = rig.joints[b];
-      for (const [key,value] of Object.entries({x1:ax*w,y1:ay*h,x2:bx*w,y2:by*h})) lines[i].setAttribute(key,value);
+    imageJoints.forEach((name, i) => {
+      const [x, y] = rig.joints[name];
+      pins[i].setAttribute('cx', x * w);
+      pins[i].setAttribute('cy', y * h);
+    });
+    imageBones.forEach(([a, b], i) => {
+      const [ax, ay] = rig.joints[a],
+        [bx, by] = rig.joints[b];
+      for (const [key, value] of Object.entries({ x1: ax * w, y1: ay * h, x2: bx * w, y2: by * h }))
+        lines[i].setAttribute(key, value);
     });
   }
-  view.replaceChildren(img,...lines,...pins); update();
+  view.replaceChildren(img, ...lines, ...pins);
+  update();
 }
 async function readImage(file) {
-  const header = new DataView(await file.slice(0,24).arrayBuffer());
-  if (header.byteLength < 24 || header.getUint32(0)!==0x89504e47 || header.getUint32(4)!==0x0d0a1a0a)
+  const header = new DataView(await file.slice(0, 24).arrayBuffer());
+  if (header.byteLength < 24 || header.getUint32(0) !== 0x89504e47 || header.getUint32(4) !== 0x0d0a1a0a)
     throw Error('Choose a valid PNG.');
-  const w = header.getUint32(16), h = header.getUint32(20);
-  if (!w || !h || w*h > 16000000) throw Error('Choose a PNG with at most 16 million pixels.');
-  const scale = Math.min(1,384 / Math.max(w,h)), canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(w*scale)); canvas.height = Math.max(1, Math.round(h*scale));
+  const w = header.getUint32(16),
+    h = header.getUint32(20);
+  if (!w || !h || w * h > 16000000) throw Error('Choose a PNG with at most 16 million pixels.');
+  const scale = Math.min(1, 384 / Math.max(w, h)),
+    canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(w * scale));
+  canvas.height = Math.max(1, Math.round(h * scale));
   const bitmap = await createImageBitmap(file);
-  const ctx = canvas.getContext('2d', {willReadFrequently:true});
-  ctx.drawImage(bitmap,0,0,canvas.width,canvas.height); bitmap.close();
-  const pixels = ctx.getImageData(0,0,canvas.width,canvas.height);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const rig = defaultImageRig();
   prepareImageCharacter(pixels, rig);
-  return {kind:'image',pixels,rig,url:URL.createObjectURL(file)};
+  return { kind: 'image', pixels, rig, url: URL.createObjectURL(file) };
+}
+function mappedNode(info, role) {
+  const mapped = info.profile.mapping[role];
+  if (typeof mapped === 'string')
+    return info.inventory.nodes.find((node) => node.skin_joint && node.name === mapped)?.index;
+  return mapped;
 }
 function mappingPanel(info) {
-  const nodes = info.inventory.nodes.filter(x => x.skin_joint);
-  const fields = info.roles.map(role => {
-    const field = document.createElement('label'), select = document.createElement('select');
+  const nodes = info.inventory.nodes.filter((x) => x.skin_joint);
+  const fields = info.roles.map((role) => {
+    const field = document.createElement('label'),
+      select = document.createElement('select');
     field.textContent = role.name + (role.required ? ' *' : '');
     select.dataset.role = role.name;
-    select.replaceChildren(new Option('Choose bone',''), ...nodes.map(node => new Option(node.name || 'Node '+node.index, String(node.index))));
-    const mapped = info.profile.mapping[role.name];
-    const index = typeof mapped === 'string' ? nodes.find(n => n.name === mapped)?.index : mapped;
-    select.value = String(index ?? '');
-    select.onchange = () => { if (clip) resetClip(); status('Bone mapping changed. Generate to use it.'); };
-    field.append(select); return field;
+    select.replaceChildren(
+      new Option('Choose bone', ''),
+      ...nodes.map((node) => new Option(node.name || 'Node ' + node.index, String(node.index)))
+    );
+    select.value = String(mappedNode(info, role.name) ?? '');
+    select.onchange = () => {
+      status('Bone mapping changed. Generate to use it.');
+    };
+    field.append(select);
+    return field;
   });
   $('mapping').replaceChildren(...fields);
-  $('mappingPanel').open = info.roles.some(r => r.required && info.profile.mapping[r.name] === undefined);
+  $('mappingPanel').open = info.roles.some((r) => r.required && info.profile.mapping[r.name] === undefined);
 }
 async function loadRig(url, index) {
   if (!preview) {
-    const {createRigPreview} = await import('./character-motion-preview.mjs');
+    const { createRigPreview } = await import('./character-motion-preview.mjs');
     preview = createRigPreview($('threeCanvas'));
   }
-  return preview.load(url,index);
+  return preview.load(url, index);
 }
 async function loadFile(file) {
   if (!file || running) return;
   const id = ++ticket;
-  resetClip(); preview?.clear();
+  resetClip();
+  preview?.clear();
   if (asset?.url) URL.revokeObjectURL(asset.url);
-  asset = null; controls(); showStage('empty');
+  asset = null;
+  controls();
+  showStage('empty');
   $('mappingPanel').hidden = $('pins').hidden = $('replace').hidden = true;
-  $('assetName').textContent = 'Preview'; $('format').textContent = '';
+  $('assetName').textContent = 'Preview';
+  $('format').textContent = '';
   try {
-    if (file.size > 32*1024*1024) throw Error('Choose a file up to 32 MiB.');
+    if (file.size > 32 * 1024 * 1024) throw Error('Choose a file up to 32 MiB.');
     const type = file.name.split('.').pop().toLowerCase();
-    if (!['glb','png'].includes(type)) throw Error('Choose a rigged GLB or a transparent PNG.');
+    if (!['glb', 'png'].includes(type)) throw Error('Choose a rigged GLB or a transparent PNG.');
     status('Opening ' + file.name + '…');
-    const next = type === 'png' ? await readImage(file) : {kind:'rig', info:await request('/api/characters/import',{
-      method:'POST',headers:{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(file.name)},body:file})};
-    if (id !== ticket) { if(next.url) URL.revokeObjectURL(next.url); return; }
-    asset = next; asset.name = file.name;
-    $('assetName').textContent = file.name; $('replace').hidden = false;
-    $('format').textContent = asset.kind === 'image' ? asset.pixels.width+' × '+asset.pixels.height+' px' : 'Rigged GLB';
+    const next =
+      type === 'png'
+        ? await readImage(file)
+        : {
+            kind: 'rig',
+            info: await request('/api/characters/import', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/octet-stream',
+                'X-Filename': encodeURIComponent(file.name)
+              },
+              body: file
+            })
+          };
+    if (id !== ticket) {
+      if (next.url) URL.revokeObjectURL(next.url);
+      return;
+    }
+    asset = next;
+    asset.name = file.name;
+    $('assetName').textContent = file.name;
+    $('replace').hidden = false;
+    $('format').textContent =
+      asset.kind === 'image' ? asset.pixels.width + ' × ' + asset.pixels.height + ' px' : 'Rigged GLB';
     if (asset.kind === 'image') {
-      $('pins').hidden = false; drawPins();
+      $('pins').hidden = false;
+      drawPins();
       status('Check the joint positions, then describe a movement.');
     } else {
-      $('mappingPanel').hidden = false; mappingPanel(asset.info); showStage('threeCanvas');
+      $('mappingPanel').hidden = false;
+      mappingPanel(asset.info);
+      showStage('threeCanvas');
       status('Check the bone mapping, then describe a movement.');
       await loadRig(asset.info.glb_url);
     }
-  } catch (e) { if (id === ticket) status(e.message,true); }
+  } catch (e) {
+    if (id === ticket) status(e.message, true);
+  }
   if (id === ticket) controls();
 }
 function imageAnimation(reply) {
-  const indices = Object.fromEntries(imageJoints.map(n => [n, reply.joint_names.indexOf(modelPins[n])]));
-  if (Object.values(indices).some(i => i<0)) throw Error('Generated skeleton is missing an image landmark.');
+  const indices = Object.fromEntries(imageJoints.map((n) => [n, reply.joint_names.indexOf(modelPins[n])]));
+  if (Object.values(indices).some((i) => i < 0))
+    throw Error('Generated skeleton is missing an image landmark.');
   const origin = reply.joint_positions[0][indices.pelvis];
   const neck = reply.joint_positions[0][indices.neck];
-  const torso = Math.hypot(...neck.map((v,i)=>v-origin[i]));
-  const [hipPin, neckPin] = [asset.rig.joints.pelvis,asset.rig.joints.neck];
-  const aspect = asset.pixels.width/asset.pixels.height;
-  const imageTorso = Math.hypot((hipPin[0]-neckPin[0])*aspect,hipPin[1]-neckPin[1]);
-  const poses = reply.joint_positions.map(frame => {
+  const torso = Math.hypot(...neck.map((v, i) => v - origin[i]));
+  const [hipPin, neckPin] = [asset.rig.joints.pelvis, asset.rig.joints.neck];
+  const aspect = asset.pixels.width / asset.pixels.height;
+  const imageTorso = Math.hypot((hipPin[0] - neckPin[0]) * aspect, hipPin[1] - neckPin[1]);
+  const poses = reply.joint_positions.map((frame) => {
     const directions = {};
-    for (const [a,b] of imageBones) {
-      const p = frame[indices[a]], q = frame[indices[b]];
-      const x = q[0]-p[0], y = p[1]-q[1];
-      if (Math.hypot(x,y) > 1e-5) directions[b] = [x,y];
+    for (const [a, b] of imageBones) {
+      const p = frame[indices[a]],
+        q = frame[indices[b]];
+      const x = q[0] - p[0],
+        y = p[1] - q[1];
+      if (Math.hypot(x, y) > 1e-5) directions[b] = [x, y];
     }
     // Sideways/depth travel is supplied separately for use by a game engine.
-    return {directions, offset:[0,(origin[1]-frame[indices.pelvis][1])*imageTorso/torso]};
+    return { directions, offset: [0, ((origin[1] - frame[indices.pelvis][1]) * imageTorso) / torso] };
   });
-  const character = prepareImageCharacter(asset.pixels,asset.rig);
-  const layout = layoutImageSheet(character,poses,{fps:reply.fps});
-  return {poses,character,region:layout.sourceRegion, root:reply.joint_positions.map(f=>f[indices.pelvis])};
+  const character = prepareImageCharacter(asset.pixels, asset.rig);
+  const layout = layoutImageSheet(character, poses, { fps: reply.fps });
+  return {
+    poses,
+    character,
+    region: layout.sourceRegion,
+    root: reply.joint_positions.map((f) => f[indices.pelvis])
+  };
 }
 function drawFrame(index) {
-  if (!clip || index===viewFrame) return;
-  viewFrame = index; $('seek').value = index;
-  const seconds = index/clip.fps; $('time').textContent = seconds.toFixed(2)+' s';
-  if (!clip.poses) { preview?.frame(seconds); return; }
-  const image = renderImagePose(clip.character,clip.poses[index],clip.region);
+  if (!clip || index === viewFrame) return;
+  viewFrame = index;
+  $('seek').value = index;
+  const seconds = index / clip.fps;
+  $('time').textContent = seconds.toFixed(2) + ' s';
+  if (!clip.poses) {
+    preview?.frame(seconds);
+    return;
+  }
+  const image = renderImagePose(clip.character, clip.poses[index], clip.region);
   const canvas = $('spriteCanvas');
-  if (canvas.width!==image.width || canvas.height!==image.height) { canvas.width=image.width; canvas.height=image.height; }
-  canvas.getContext('2d').putImageData(new ImageData(image.data,image.width,image.height),0,0);
+  if (canvas.width !== image.width || canvas.height !== image.height) {
+    canvas.width = image.width;
+    canvas.height = image.height;
+  }
+  canvas.getContext('2d').putImageData(new ImageData(image.data, image.width, image.height), 0, 0);
 }
 function tick(t) {
   if (!playing || !clip) return;
-  drawFrame(Math.floor((t-startTime)*clip.fps/1000)%clip.frames);
-  requestAnimationFrame(tick);
+  drawFrame(Math.floor(((t - startTime) * clip.fps) / 1000) % clip.frames);
+  animationRequest = requestAnimationFrame(tick);
 }
 $('play').onclick = () => {
   if (playing) return stop();
   if (!clip) return;
-  playing=true; $('play').textContent='Pause';
-  startTime=performance.now()-Math.max(viewFrame,0)*1000/clip.fps; requestAnimationFrame(tick);
+  playing = true;
+  $('play').textContent = 'Pause';
+  startTime = performance.now() - (Math.max(viewFrame, 0) * 1000) / clip.fps;
+  animationRequest = requestAnimationFrame(tick);
 };
-$('seek').oninput = () => {stop(); drawFrame(Number($('seek').value));};
-$('editPins').onclick = () => {resetClip(); drawPins(); status('Adjust the joints, then generate again.');};
-$('generateForm').onsubmit = async event => {
+$('seek').oninput = () => {
+  stop();
+  drawFrame(Number($('seek').value));
+};
+$('editPins').onclick = () => {
+  resetClip();
+  drawPins();
+  status('Adjust the joints, then generate again.');
+};
+$('generateForm').onsubmit = async (event) => {
   event.preventDefault();
   if (running || !asset || !installed) return;
-  running=true; ticket++; resetClip();
-  const payload = {kind:asset.kind,prompt:$('prompt').value.trim(),seconds:Number($('seconds').value),seed:Number($('seed').value)};
+  running = true;
+  ticket++;
+  stop();
+  controls();
+  const payload = {
+    kind: asset.kind,
+    prompt: $('prompt').value.trim(),
+    seconds: Number($('seconds').value),
+    seed: Number($('seed').value)
+  };
   try {
+    if (!payload.prompt || new TextEncoder().encode(payload.prompt).length > 512)
+      throw Error('Enter a movement of up to 512 UTF-8 bytes.');
     status('Generating motion on your CPU…');
-    if (asset.kind==='rig') {
+    if (asset.kind === 'rig') {
       const mapping = {};
-      for (const field of $('mapping').querySelectorAll('select')) if (field.value!=='') mapping[field.dataset.role]=Number(field.value);
-      const info=asset.info;
-      const saved=await post('/api/characters/profile',{asset_id:info.id,profile:{...info.profile,mapping}});
-      Object.assign(payload,{asset_id:info.id,profile_id:saved.profile_id});
+      for (const field of $('mapping').querySelectorAll('select'))
+        if (field.value !== '') mapping[field.dataset.role] = Number(field.value);
+      const info = asset.info;
+      const profile = { ...info.profile, mapping };
+      if (profile.axis_alignment_xyzw) {
+        profile.axis_alignment_xyzw = Object.fromEntries(
+          Object.entries(profile.axis_alignment_xyzw).filter(
+            ([role]) => mapping[role] !== undefined && mapping[role] === mappedNode(info, role)
+          )
+        );
+      }
+      const saved = await post('/api/characters/profile', { asset_id: info.id, profile });
+      Object.assign(payload, { asset_id: info.id, profile_id: saved.profile_id });
     }
-    const reply=await post('/api/character-motion',payload);
-    if (asset.kind==='image') {
-      clip = {...reply,...imageAnimation(reply),request:payload};
-      $('editPins').hidden=false; $('pinHint').hidden=true;
-      showStage('spriteCanvas'); $('makeSheet').hidden=false;
+    const reply = await post('/api/character-motion', payload);
+    const next = asset.kind === 'image' ? { ...reply, ...imageAnimation(reply), request: payload } : reply;
+    resetClip();
+    clip = next;
+    if (asset.kind === 'image') {
+      $('editPins').hidden = false;
+      $('pinHint').hidden = true;
+      showStage('spriteCanvas');
+      $('makeSheet').hidden = false;
     } else {
-      clip=reply; showStage('threeCanvas');
-      $('download').href=reply.url; $('download').download=fileStem()+'-animated.glb'; $('download').hidden=false;
+      showStage('threeCanvas');
+      $('download').href = reply.url;
+      $('download').download = fileStem() + '-animated.glb';
+      $('download').hidden = false;
     }
-    $('exports').hidden=false; $('seek').max=reply.frames-1;
-    if (asset.kind==='rig') await loadRig(reply.url,reply.animation_index);
+    $('exports').hidden = false;
+    $('seek').max = reply.frames - 1;
+    if (asset.kind === 'rig') await loadRig(reply.url, reply.animation_index);
     drawFrame(0);
-    status('Generated '+reply.frames+' frames at '+reply.fps+' fps.');
-  } catch(e) {status(e.message,true);}
-  finally {running=false;controls();}
+    status('Generated ' + reply.frames + ' frames at ' + reply.fps + ' fps.');
+  } catch (e) {
+    status(e.message, true);
+  } finally {
+    running = false;
+    controls();
+  }
 };
-function fileStem() { return asset.name.replace(/\.[^.]+$/,''); }
-function fileLink(id,blob,name) {
-  const url=URL.createObjectURL(blob); urls.add(url);
-  const link=$(id); link.href=url; link.download=name; link.hidden=false;
+function fileStem() {
+  return asset.name.replace(/\.[^.]+$/, '');
 }
-$('makeSheet').onclick=async () => {
+function fileLink(id, blob, name) {
+  const url = URL.createObjectURL(blob);
+  urls.add(url);
+  const link = $(id);
+  link.href = url;
+  link.download = name;
+  link.hidden = false;
+}
+$('makeSheet').onclick = async () => {
   if (!clip?.poses || running) return;
-  running=true; controls(); $('makeSheet').disabled=true; status('Rendering the sprite sheet…');
+  running = true;
+  controls();
+  $('makeSheet').disabled = true;
+  status('Rendering the sprite sheet…');
   try {
-    const {blob,manifest}=await exportImageSpriteSheet(clip.character,clip.poses,{fps:clip.fps});
-    fileLink('sheet',blob,fileStem()+'-sprites.png');
-    const meta={...manifest,prompt:clip.request.prompt,seed:clip.seed,model:clip.backend,
-      projection:'Front XY, horizontal root travel in separate world-space metres',root_positions_m:clip.root,
-      image_rig:asset.rig};
-    fileLink('manifest',new Blob([JSON.stringify(meta)],{type:'application/json'}),fileStem()+'-frames.json');
-    $('makeSheet').hidden=true; status('Sprite sheet and frame data are ready.');
-  } catch(e) { status(e.message,true); }
-  finally {running=false;controls();$('makeSheet').disabled=false;}
+    const { blob, manifest } = await exportImageSpriteSheet(clip.character, clip.poses, { fps: clip.fps });
+    fileLink('sheet', blob, fileStem() + '-sprites.png');
+    const meta = {
+      ...manifest,
+      prompt: clip.request.prompt,
+      seed: clip.seed,
+      model: clip.backend,
+      projection: 'Front XY, horizontal root travel in separate world-space metres',
+      root_positions_m: clip.root,
+      image_rig: asset.rig
+    };
+    fileLink(
+      'manifest',
+      new Blob([JSON.stringify(meta)], { type: 'application/json' }),
+      fileStem() + '-frames.json'
+    );
+    $('makeSheet').hidden = true;
+    status('Sprite sheet and frame data are ready.');
+  } catch (e) {
+    status(e.message, true);
+  } finally {
+    running = false;
+    controls();
+    $('makeSheet').disabled = false;
+  }
 };
-document.querySelectorAll('.choose').forEach(el => el.onclick=()=>$('file').click());
-$('file').onchange=event=>{const file=event.target.files[0];event.target.value='';loadFile(file);};
-$('stage').ondragover=e=>{e.preventDefault();$('stage').classList.add('drag');};
-$('stage').ondragleave=()=>$('stage').classList.remove('drag');
-$('stage').ondrop=e=>{e.preventDefault();$('stage').classList.remove('drag');loadFile(e.dataTransfer.files[0]);};
+document.querySelectorAll('.choose').forEach((el) => (el.onclick = () => $('file').click()));
+$('file').onchange = (event) => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  loadFile(file);
+};
+$('stage').ondragover = (e) => {
+  e.preventDefault();
+  $('stage').classList.add('drag');
+};
+$('stage').ondragleave = () => $('stage').classList.remove('drag');
+$('stage').ondrop = (e) => {
+  e.preventDefault();
+  $('stage').classList.remove('drag');
+  loadFile(e.dataTransfer.files[0]);
+};
 try {
-  const result=await request('/api/character-motion'); installed=result.installed;
-  $('engine').textContent=installed?'SprongMotion · Local CPU':'Install the local model with python3 scripts/sprong_motion.py setup';
-  $('engineDot').classList.toggle('ready',installed); controls();
-} catch(e) { status(e.message,true); }
+  const result = await request('/api/character-motion');
+  installed = result.installed;
+  $('engine').textContent = installed
+    ? 'SprongMotion · Local CPU'
+    : 'Install the local model with python3 scripts/sprong_motion.py setup';
+  $('engineDot').classList.toggle('ready', installed);
+  controls();
+} catch (e) {
+  status(e.message, true);
+}

@@ -35,3 +35,5 @@ node scripts/smoke_character_motion.mjs http://127.0.0.1:8768/animate assets/cha
 ```
 
 On an Apple M1 Max, two three-second browser requests produced 60 frames each. The PNG export preserved transparency and showed different arm poses. The 3D export retained its original animation and added a clip with 14 changing rotation tracks on the test character. A separately generated wave on the same rig imported into Godot 4.7.2 and showed 14 moving bones across 41 sampled poses. These checks cover generation, file identity, playback and export; motion realism and broader character coverage need separate evaluation.
+
+A fresh GitHub checkout at `d9cdc8aa` passed both browser workflows on the same Mac after running the setup commands above. The only external character input was the uploaded CesiumMan GLB. The downloaded animation matched the earlier browser run byte for byte.
