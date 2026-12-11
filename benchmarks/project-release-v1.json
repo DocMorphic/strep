@@ -105,7 +105,8 @@
         "docs/release-prompt-reservations-v1.md",
         "reports/development-prompt-inventory-v1/summary.json",
         "reports/release-prompt-reservations-v1/verification.json",
-        "reports/character-motion-clean-final/checks.json"
+        "reports/character-motion-clean-final/checks.json",
+        "reports/mac-run-roll-check/checks.json"
       ]
     },
     {
