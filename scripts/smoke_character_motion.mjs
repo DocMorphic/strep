@@ -66,6 +66,100 @@ async function download(id, filename) {
   await file.saveAs(path);
   return readFile(path);
 }
+async function readActiveProfile(id) {
+  const response = await page.request.get(new URL('/api/characters/' + id, url).href);
+  assert.ok(response.ok(), await response.text());
+  return response.json();
+}
+
+async function checkRetainedExport(kind, links) {
+  const canvas = page.locator(kind === 'image' ? '#spriteCanvas' : '#threeCanvas');
+  const prompt = await page.locator('#prompt').inputValue();
+  const timeline = page.locator('#seek');
+  const before = await canvas.screenshot();
+  const frame = await timeline.inputValue();
+  const max = await timeline.getAttribute('max');
+  const readLinks = () => page.evaluate(async ids => Promise.all(ids.map(async id => {
+    const link = document.querySelector(id);
+    if (!link || link.hidden || !link.href) throw Error('Missing previous download ' + id);
+    const response = await fetch(link.href);
+    if (!response.ok) throw Error('Download unavailable: ' + id);
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await response.arrayBuffer()));
+    return [link.href, Array.from(digest).join(',')];
+  })), links);
+  const exports = await readLinks();
+  for (const [invalid, serverRejected] of [['界'.repeat(180), false], ['Jump\u0000and land.', true]]) {
+    await page.locator('#prompt').evaluate((field, value) => {
+      field.value = value;
+      field.dispatchEvent(new Event('input', {bubbles: true}));
+    }, invalid);
+    const rejection = serverRejected ? page.waitForResponse(r =>
+      r.url().endsWith('/api/character-motion') && r.request().method() === 'POST') : null;
+    await page.locator('#generate').click();
+    if (rejection) assert.equal((await rejection).status(), 400);
+    await page.waitForFunction(() => {
+      const status = document.getElementById('status');
+      return status.classList.contains('error') && /512 UTF-8 bytes/.test(status.textContent) &&
+        !document.getElementById('play').disabled;
+    });
+    assert.equal(await timeline.getAttribute('max'), max);
+    assert.equal(await timeline.inputValue(), frame);
+    assert.deepEqual(await canvas.screenshot(), before, 'Rejected input must preserve the rendered pose');
+    assert.deepEqual(await readLinks(), exports, 'Rejected input must preserve the original downloadable bytes');
+  }
+  await testTransport();
+  await page.locator('#prompt').fill(prompt);
+}
+
+async function checkOptionalMapping(id, originalProfileId) {
+  const role = 'LeftToeBase';
+  const original = await readActiveProfile(id);
+  if (!original.roles.some(r => r.name === role && !r.required) ||
+      !Object.hasOwn(original.profile.mapping, role) || !Object.hasOwn(original.profile.axis_alignment_xyzw ?? {}, role))
+    return 'Skipped: the supplied rig has no mapped toe with an axis override.';
+  const restoreId = originalProfileId || original.profile_id;
+  const raw = await page.request.get(new URL('/files/character-assets/' + id + '/profiles/' + restoreId + '.json', url).href);
+  assert.ok(raw.ok(), await raw.text());
+  const profileJSON = await raw.text();
+  assert.equal(createHash('sha256').update(profileJSON).digest('hex'), restoreId);
+  let candidateId;
+  const trackCandidate = async response => {
+    if (response.ok() && response.url().endsWith('/api/characters/profile') && response.request().method() === 'POST')
+      candidateId = (await response.json()).profile_id;
+  };
+  page.on('response', trackCandidate);
+  try {
+    await page.locator('#mappingPanel').evaluate(el => {el.open = true;});
+    await page.locator('#mapping select[data-role="' + role + '"]').selectOption('');
+    const savedPromise = page.waitForResponse(r => r.url().endsWith('/api/characters/profile') && r.request().method() === 'POST');
+    await promptAndGenerate('rig', 'A person raises both forearms.', 1);
+    const saved = await savedPromise;
+    assert.ok(saved.ok(), await saved.text());
+    const changed = await saved.json();
+    candidateId = changed.profile_id;
+    assert.ok(!Object.hasOwn(changed.profile.mapping, role));
+    assert.ok(!Object.hasOwn(changed.profile.axis_alignment_xyzw, role));
+    const active = await readActiveProfile(id);
+    assert.equal(active.profile_id, candidateId);
+    assert.deepEqual(active.profile, changed.profile);
+  } finally {
+    page.off('response', trackCandidate);
+    const active = await readActiveProfile(id);
+    if (active.profile_id !== restoreId) {
+      // Preserve concurrent changes if another Studio window edited this rig.
+      assert.ok(active.profile_id === candidateId || active.profile_id === original.profile_id,
+        'Another profile was activated during the test; leaving it in place.');
+      const restored = await page.request.post(new URL('/api/characters/profile', url).href, {
+        headers:{'Origin':new URL(url).origin,'Content-Type':'application/json'},
+        data:'{"asset_id":' + JSON.stringify(id) + ',"profile":' + profileJSON + '}',
+      });
+      assert.ok(restored.ok(), await restored.text());
+      assert.equal((await restored.json()).profile_id, restoreId);
+      assert.equal((await readActiveProfile(id)).profile_id, restoreId);
+    }
+  }
+  return role + ' cleared with its axis override; original profile restored.';
+}
 function decodeGLB(bytes) {
   assert.equal(bytes.toString('ascii', 0, 4), 'glTF');
   assert.equal(bytes.readUInt32LE(4), 2);
@@ -187,8 +281,10 @@ try {
   }, {art,atlas:atlas.toString('base64'),manifest:json});
   assert.ok(proof.largest>1000&&proof.visible>100&&proof.clear>100, 'Actual PNG frames must differ and preserve transparency');
   await writeFile(join(destination,'character-before-and-after.png'),Buffer.from(proof.image,'base64'));
+  await checkRetainedExport('image', ['#sheet','#manifest']);
   await page.locator('#file').setInputFiles(rigPath);
   await page.locator('#threeCanvas').waitFor({state:'visible'});
+  const imported = await readActiveProfile(createHash('sha256').update(source).digest('hex'));
   const rigMotion = await promptAndGenerate('rig','A person bends their knees and swings both arms forward to jump, then lands.',3);
   await testTransport();
   await seek(0);
@@ -205,10 +301,12 @@ try {
   assert.equal(decoded.doc.animations.length,prior+1);
   const rotating=nonconstantRotations(decoded,decoded.doc.animations[prior]);
   assert.ok(rotating>=4,'At least four bones should have genuinely changing animation tracks');
+  await checkRetainedExport('rig', ['#download']);
+  const optionalMapping = await checkOptionalMapping(imported.id, imported.profile_id);
   assert.deepEqual(pageErrors,[]);
   const summary={image:{backend:imageMotion.backend,frames:imageMotion.frames,fps:imageMotion.fps,comparedFrame:proof.motionFrame},
     rig:{backend:rigMotion.backend,frames:rigMotion.frames,fps:rigMotion.fps,rotatingBones:rotating,sha256:createHash('sha256').update(generated).digest('hex')},
-    output:destination};
+    rejectedPromptsPreserved:['PNG and frame data','GLB'],optionalMapping,output:destination};
   await writeFile(join(destination,'checks.json'),JSON.stringify(summary,null,2));
   console.log(JSON.stringify(summary,null,2));
 } catch(error) {
