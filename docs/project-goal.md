@@ -2,6 +2,8 @@
 
 A game developer should be able to upload their own 3D or 2D character, describe a move, see that character perform it, and export the animation for their game.
 
+On 2026-12-12, a Mac study checked 80 motions on two characters. All 160 exports exceeded the proposed 1 cm floor limit. A local edit prototype preserved both neighboring actions in Godot but the revised roll still penetrated the floor. The next experiment should plan the supporting body parts using the uploaded mesh and measure the result in the engine. [Measurements and replay](character-motion-research.md) · [NVIDIA comparison](nvidia-motion-comparison.md)
+
 On 2026-12-11, both paths ran from a fresh checkout on an Apple M1 Max. The current editor accepts rigged humanoid GLBs and front-facing transparent PNGs with adjustable joint pins. A generated 3D clip played back in Godot. The next quality question is how closely the motion follows the prompt and fits an unfamiliar character, particularly during turns and ground contact. [Mac setup, supported files and verification](uploaded-character-motion.md)
 
 2026-10-28: Independent replay confirms the expanded wrist search clears the original target frame while retaining three failing geometry times and 44 new crossing-pair observations. All 439 sampled motion checks pass; 1,116 resource observations replay. The candidate remains rejected. The next bounded experiment adds complete moving-region separation inequalities at all 46 geometry times with the existing edit, speed and floor limits. Source CI passes at 731c067; contact/rig regressions pass at 23feb60. All 14 release capabilities remain unapproved. See [wrist search](wave-region-curve-v2.md).

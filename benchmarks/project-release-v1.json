@@ -116,6 +116,10 @@
       "development_evidence": [
         "docs/uploaded-character-motion.md",
         "reports/timed-kaykit/browser-checks.json",
+        "docs/character-motion-research.md",
+        "reports/selection-research-v1/paired.json",
+        "reports/selection-research-v1/lock-check/result.json",
+        "reports/selection-research-v1/lock-check/floor-120hz.json",
         "reports/timed-kaykit/run-3s-check.json",
         "reports/timed-kaykit/godot/result.json",
         "reports/mac-timed-core/sweep/paired.json",
