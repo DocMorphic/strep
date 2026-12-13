@@ -73,7 +73,8 @@ def benchmark(character):
                 if generator != report.setdefault('generator', generator):
                     raise ValueError('The generator changed during the paired benchmark.')
                 output = Path(temp) / 'character.glb'
-                receipt = export_motion(character, profile, motion, output)
+                # Preserve the original timing-only benchmark before floor fitting.
+                receipt = export_motion(character, profile, motion, output, ground=False)
                 positions = sample_positions(output, profile, 100, report['fps'], receipt['animation_index'])
                 rows.append(dict(seed=seed, glb_sha256=sha256(output), **score(positions)))
                 output.unlink()

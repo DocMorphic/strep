@@ -11,6 +11,7 @@ from scipy.spatial.transform import Rotation
 from gltf_tools import append_accessor, authored_animation, local_matrix, write_glb
 from native_rig_transfer import KEY_MATRIX_LIMIT, preserves_target
 from native_support_clock import NativeSupportSampler
+from prompt_mesh_floor import fit_floor, verify_floor
 from retarget_rig import resolve_profile, transfer
 from rig_asset import RigAsset
 from strep import sha256
@@ -87,7 +88,7 @@ def _append_tracks(rig, label, times, translations, rotations):
     return document, binary
 
 
-def export_motion(character_path, profile_dict, motion, output_glb):
+def export_motion(character_path, profile_dict, motion, output_glb, *, ground=True):
     """Transfer Sprong's absolute pelvis in metres, scaled to the target legs plus profile offset."""
     character_path, output_glb = Path(character_path), Path(output_glb)
     if output_glb.exists():
@@ -105,6 +106,9 @@ def export_motion(character_path, profile_dict, motion, output_glb):
         source = {key: np.concatenate((values, values[-1:])) for key, values in source.items()}
     expected, translations, rotations, scale, _ = transfer(
         rig, source, skeleton, mapping, offset, profile_dict.get('axis_alignment_xyzw'))
+    if ground:
+        expected, translations, rotations, mesh, floor = fit_floor(
+            rig, mapping['Hips'], translations, rotations, motion.get('segments'))
     times = np.arange(len(expected), dtype=np.float32) / motion['fps']
     document, binary = _append_tracks(rig, motion['prompt'], times, translations, rotations)
     index = len(document['animations']) - 1
@@ -125,6 +129,8 @@ def export_motion(character_path, profile_dict, motion, output_glb):
                     for t, pose in zip(times, expected))
         if not np.isfinite(error) or error > KEY_MATRIX_LIMIT:
             raise ValueError('Serialized target poses differ from the transfer')
+        if ground:
+            floor.update(verify_floor(mesh, decoded, sampler, times))
         # Publish only a fully checked file; never overwrite another writer or the input.
         os.link(candidate, output_glb)
     report = dict(animation_index=index, frames=frames, fps=motion['fps'], last_key_time_s=float(times[-1]),
@@ -132,6 +138,8 @@ def export_motion(character_path, profile_dict, motion, output_glb):
                 samples=len(times), maximum_key_matrix_component_error=error, key_matrix_limit=KEY_MATRIX_LIMIT,
                 source_fk_mean_joint_error_m=float(discrepancy.mean()),
                 source_fk_maximum_joint_error_m=float(discrepancy.max())))
+    if ground:
+        report['floor'] = floor
     if timed:
         report['segments'] = motion['segments']
     return report

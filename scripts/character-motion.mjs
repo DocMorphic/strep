@@ -481,7 +481,8 @@ $('generateForm').onsubmit = async (event) => {
     $('seek').max = reply.frames - 1;
     if (asset.kind === 'rig') await loadRig(reply.url, reply.animation_index);
     drawFrame(0);
-    status('Generated ' + reply.frames + ' frames at ' + reply.fps + ' fps.');
+    const check = reply.floor ? ` Floor checked at ${reply.floor.sample_hz} Hz.` : '';
+    status(`Generated ${reply.frames} frames at ${reply.fps} fps.${check}`);
   } catch (e) {
     status(e.message, true);
   } finally {

@@ -6,6 +6,12 @@ export function createRigPreview(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   const scene = new THREE.Scene();
+  const floor = new THREE.GridHelper(12, 24, 0x9bd5c3, 0x7dafa4);
+  floor.material.transparent = true;
+  floor.material.opacity = 0.4;
+  floor.material.depthWrite = false;
+  floor.visible = false;
+  scene.add(floor);
   scene.add(new THREE.HemisphereLight(0xfffcf4, 0x879995, 2));
   const key = new THREE.DirectionalLight(0xfffaf2, 2);
   key.position.set(3, 5, 4);
@@ -36,6 +42,7 @@ export function createRigPreview(canvas) {
   }
   function clear() {
     version++;
+    floor.visible = false;
     if (model) {
       mixer?.stopAllAction();
       mixer?.uncacheRoot(model);
@@ -88,6 +95,11 @@ export function createRigPreview(canvas) {
       }
       const center = bounds.getCenter(new THREE.Vector3());
       const size = bounds.getSize(new THREE.Vector3());
+      if (clipIndex !== undefined) {
+        floor.position.set(center.x, 0, center.z);
+        floor.scale.setScalar(Math.max(1, (Math.max(size.x, size.z) + 2) / 12));
+        floor.visible = true;
+      }
       const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
       const distance = Math.max(size.y, size.x / Math.max(aspect, 0.2), 0.1) * 1.8 + size.z / 2;
       controls.target.copy(center);

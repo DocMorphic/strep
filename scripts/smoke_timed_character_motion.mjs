@@ -41,6 +41,14 @@ async function generate(kind, runSeconds) {
   assert.deepEqual(data.segments, schedule);
   assert.equal(data.fps, 20);
   assert.equal(data.frames, boundaries.at(-1));
+  if (kind === 'rig') {
+    assert.equal(data.floor.sample_hz, 240);
+    assert.equal(data.floor.samples, data.frames * 12 + 1);
+    assert.ok(data.floor.minimum_y_m >= 0);
+    assert.ok(data.floor.maximum_lift_m >= 0);
+  } else {
+    assert.equal(data.floor, undefined);
+  }
   await page.waitForFunction((last) => {
     const seek = document.getElementById('seek');
     return !seek.disabled && Number(seek.max) === last;

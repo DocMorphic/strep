@@ -33,8 +33,8 @@ def standing_cost(clip):
     return float(1 - upright.mean() + 0.1 * np.minimum(speed, 1).mean())
 
 
-def evaluate(character, profile, clip, output):
-    receipt = export_motion(character, profile, clip, output)
+def evaluate(character, profile, clip, output, ground):
+    receipt = export_motion(character, profile, clip, output, ground=ground)
     rig = RigAsset.load(output)
     mapping, _ = resolve_profile(rig, profile)
     sampler = NativeSupportSampler(rig.document, rig.binary, receipt['animation_index'])
@@ -44,7 +44,10 @@ def evaluate(character, profile, clip, output):
     pos = {k: world[:, mapping[k], :3, 3] for k in ('Hips', 'Head', 'LeftFoot', 'RightFoot')}
     # Keep geometry independent of the action score to expose false positives.
     lowest = min(float(rig.vertices(pose)[:, 1].min()) for pose in world)
-    return dict(**score(pos), peak_floor_depth_m=max(0., -lowest), glb_sha256=sha256(output))
+    result = dict(**score(pos), peak_floor_depth_m=max(0., -lowest), glb_sha256=sha256(output))
+    if ground:
+        result['floor'] = receipt['floor']
+    return result
 
 
 def summarize(groups, rig):
@@ -64,7 +67,7 @@ def summarize(groups, rig):
                 groups_with_success=sum(any(c[rig]['all_three'] for c in g['candidates']) for g in groups))
 
 
-def benchmark(kaykit, cesium):
+def benchmark(kaykit, cesium, *, ground=False):
     rigs = {'kaykit': (kaykit, read(ROOT / 'assets/characters/kaykit-skeleton-minion/rig-profile.json')),
             'cesium': (cesium, read(ROOT / 'assets/characters/cesium-man/rig-profile-v2.json'))}
     for path, profile in rigs.values():
@@ -82,7 +85,7 @@ def benchmark(kaykit, cesium):
         row = dict(seed=seed, cost=standing_cost(clip), inference_s=perf_counter() - start)
         for key, (character, profile) in rigs.items():
             output = folder / f'{key}.glb'
-            row[key] = evaluate(character, profile, clip, output)
+            row[key] = evaluate(character, profile, clip, output, ground)
             output.unlink()
         return row
 
@@ -106,5 +109,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('kaykit', type=Path)
     parser.add_argument('cesium', type=Path)
+    parser.add_argument('--ground', action='store_true', help='Apply Studio mesh floor fitting to the original study')
     args = parser.parse_args()
-    print(json.dumps(benchmark(args.kaykit, args.cesium), indent=2, allow_nan=False))
+    print(json.dumps(benchmark(args.kaykit, args.cesium, ground=args.ground), indent=2, allow_nan=False))

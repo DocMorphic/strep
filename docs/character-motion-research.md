@@ -2,6 +2,8 @@
 
 December 12, 2026 · Development experiments on an Apple M1 Max
 
+**December 13 follow-up** — [Mesh fitting and Godot results](prompt-mesh-floor.md) cover the updated exporter. The measurements below describe the earlier transfer baseline.
+
 The immediate bottleneck is how the animated mesh fits its environment. In a two-character test, a more precise final instruction produced the requested sequence on 19 of 20 seeds per character under the existing motion checks. Every one of the 160 exported character clips exceeded Strep’s proposed 1 cm floor limit. The earlier KayKit demonstration verifies timing and file preservation. A floor in the scene reveals the failure.
 
 ## Experiment 1 · What improves the recovery?

@@ -124,3 +124,117 @@ def test_timed_glb_carries_schedule_and_holds_last_frame_to_exact_end(tmp_path):
     for channel in reader.channels:
         np.testing.assert_array_equal(channel[2], np.arange(21, dtype=np.float32) / 20)
     np.testing.assert_array_equal(reader.sample(1.), reader.sample(float(np.float32(.95))))
+
+
+def pitch_motion(angles, heights):
+    """Rigid rotation about the pelvis. A clear pair of endpoints can hide a collision."""
+    motion = source_motion()
+    root = np.column_stack((np.linspace(0, .3, len(angles)), heights, np.arange(len(angles)) / 10))
+    local = np.tile([0., 0., 0., 1.], (len(angles), 22, 1))
+    pitch = Rotation.from_euler('x', angles, degrees=True)
+    local[:, 0] = pitch.as_quat()
+    relative = motion['joint_positions'][0] - motion['root_positions'][0]
+    motion.update(root_positions=root, local_rotations=local,
+                  joint_positions=root[:, None] + relative @ pitch.as_matrix().transpose(0, 2, 1))
+    return motion
+
+
+def inspect_export(path, profile):
+    rig = RigAsset.load(path)
+    mapping, _ = resolve_profile(rig, profile)
+    sampler = NativeSupportSampler(rig.document, rig.binary, len(rig.document['animations']) - 1)
+    return rig, mapping, sampler
+
+
+def test_grounding_catches_between_key_dip_and_uses_world_up(tmp_path):
+    character, profile_path = fixture(tmp_path, 'hero', helpers=True, reverse=True, axes=34)
+    profile = read(profile_path)
+    motion = pitch_motion([-60, 60, -60], [.7, .7, .7])
+    raw, fixed = tmp_path / 'raw.glb', tmp_path / 'fixed.glb'
+    exporter.export_motion(character, profile, motion, raw, ground=False)
+    report = exporter.export_motion(character, profile, motion, fixed)
+    rig, mapping, original = inspect_export(raw, profile)
+    saved, _, corrected = inspect_export(fixed, profile)
+    assert min(rig.vertices(original.sample(t))[:, 1].min() for t in (0., .05, .1)) > 0.
+    assert rig.vertices(original.sample(.025))[:, 1].min() < -.1
+    assert report['floor']['maximum_lift_m'] > .1
+    assert report['floor']['maximum_pose_retime_s'] == 0.
+    assert report['floor']['samples'] == 25
+    assert report['floor']['minimum_y_m'] >= 0.
+    for t in np.linspace(0., .1, 97):
+        a, b = original.sample(t), corrected.sample(t)
+        assert saved.vertices(b)[:, 1].min() >= 0.
+        np.testing.assert_allclose(a[:, :3, :3], b[:, :3, :3], atol=1e-6)
+        np.testing.assert_allclose(a[mapping['Hips'], [0, 2], 3], b[mapping['Hips'], [0, 2], 3], atol=1e-6)
+
+
+def test_deep_contact_eases_inside_part_preserving_air_and_final_hold(tmp_path):
+    character, profile_path = fixture(tmp_path, 'hero', axes=22)
+    profile = read(profile_path)
+    frames = np.arange(60)
+    angles = np.interp(frames, [25, 30, 35], [0, 180, 360])
+    heights = np.interp(frames, [0, 10, 20, 29, 34, 40], [1., 1.7, 1., .15, .16, 1.])
+    motion = pitch_motion(angles, heights)
+    motion['segments'] = [dict(prompt=part, start_frame=i*20, end_frame=(i+1)*20, seconds=1., seed=5+i)
+                          for i, part in enumerate(['jump', 'flip', 'stand'])]
+    raw, fixed = tmp_path / 'raw.glb', tmp_path / 'fixed.glb'
+    exporter.export_motion(character, profile, motion, raw, ground=False)
+    report = exporter.export_motion(character, profile, motion, fixed)
+    _, mapping, original = inspect_export(raw, profile)
+    saved, _, corrected = inspect_export(fixed, profile)
+    assert report['floor']['maximum_pose_retime_s'] > 0.
+    assert report['floor']['maximum_lift_m'] > .2
+    assert report['segments'] == motion['segments']
+    for node, path, times, values, _ in corrected.channels:
+        np.testing.assert_array_equal(values[-1], values[-2])
+        assert times[-1] == 3.
+    for t in (0., .5, 1., 2., 2.5, 3.):
+        np.testing.assert_allclose(corrected.sample(t), original.sample(t), atol=1e-6)
+    poses = np.stack([corrected.sample(t) for t in np.linspace(1., 2., 121)])
+    assert np.any(poses[:, mapping['Head'], 1, 3] < poses[:, mapping['Hips'], 1, 3])
+    assert min(saved.vertices(pose)[:, 1].min() for pose in poses) >= 0.
+
+
+def test_geometry_uses_mixed_skin_weights_and_rigid_attachments(tmp_path):
+    from prompt_mesh_floor import MeshFloor
+
+    character, profile_path = fixture(tmp_path, 'hero', helpers=True)
+    rig = RigAsset.load(character)
+    mapping, _ = resolve_profile(rig, read(profile_path))
+    hips = mapping['Hips']
+    wrapper = rig.parents[hips]
+    # Add a second influence outside the pelvis hierarchy and a rigid mesh.
+    rig.joints = [*rig.joints, wrapper]
+    rig.inverse = np.concatenate((rig.inverse, np.linalg.inv(rig.reference[wrapper])[None]))
+    part = rig.primitives[0]
+    part['joints'][:, 1] = len(rig.joints) - 1
+    part['weights'][:, :2] = [.25, .75]
+    rig.primitives.append(dict(node=hips, positions=np.array([[0., .1, 0.]]), joints=None, weights=None))
+    floor = MeshFloor(rig, hips)
+    np.testing.assert_allclose(floor.response[:-1], .25)
+    assert floor.response[-1] == 1.
+    poses = np.repeat(rig.reference[None], 2, axis=0)
+    poses[1, hips, 1, 3] -= 2.
+    observed, required = floor.measure(poses)
+    for i, pose in enumerate(poses):
+        y = rig.vertices(pose)[:, 1]
+        assert observed[i] == pytest.approx(y.min())
+        assert required[i] == pytest.approx(.006 - np.min(y / floor.response))
+    rig.primitives[-1].update(node=wrapper, positions=np.array([[0., -5., 0.]]))
+    with pytest.raises(ValueError, match='outside the mapped hips'):
+        MeshFloor(rig, hips).measure(poses)
+
+
+def test_grounding_rejects_interpolation_change_before_publication(tmp_path, monkeypatch):
+    character, profile_path = fixture(tmp_path, 'hero')
+    original_write = exporter.write_glb
+
+    def changed(path, doc, binary, **kwargs):
+        doc['animations'][-1]['samplers'][0]['interpolation'] = 'STEP'
+        original_write(path, doc, binary, **kwargs)
+
+    monkeypatch.setattr(exporter, 'write_glb', changed)
+    output = tmp_path / 'failed.glb'
+    with pytest.raises(ValueError, match='interpolation'):
+        exporter.export_motion(character, read(profile_path), source_motion(), output)
+    assert not output.exists()

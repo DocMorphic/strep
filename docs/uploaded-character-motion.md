@@ -32,6 +32,8 @@ Use 2–8 parts, each at least 0.5 seconds, in 0.1-second steps, up to 10 second
 
 Upload a self-contained, single-skin humanoid GLB (up to 32 MiB). The existing Strep importer checks the rig and proposes a bone mapping. Review or assign the required bones in **Character bone mapping** before generating. The exporter maps the generated joint rotations and pelvis movement to the supplied character. It reopens the GLB and compares every stored pose with the intended transfer. The downloadable file retains the character's original mesh, materials, skin and existing clips, then adds a new animation. The input limits for scales, compression, morphs and supported rigs are described in [Studio character support](studio-characters-v1.md).
 
+Studio fits the new motion to a flat floor at world Y = 0. The grid in the preview marks that floor. During a deep dip, the fit can change the pose and its timing inside a part while keeping the requested duration. The exporter checks the whole mesh at 240 Hz, including between keys. Review foot plants, sliding and any gap between the character and the floor in your engine. [Before and after in Godot](prompt-mesh-floor.md)
+
 ## 2D characters
 
 Upload a front-facing transparent PNG with a visible humanoid and space between the limbs. Align the 15 joint pins to the artwork by dragging, or focus a pin and use the arrow keys. The editor fits the image into a 384-pixel working area on its longest side. It deforms the original artwork using the generated motion viewed from the front. Turns, overlapping limbs and artwork hidden behind a moving limb can produce distortion. Flat artwork cannot supply hidden surfaces.
@@ -54,13 +56,13 @@ Three additional 3D uploads passed on the same Mac. In a clean checkout, Studio 
 
 On the prompt “Run forward, roll, then get back up,” a five-second KayKit export at seed 27 showed a short lead-in, a forward roll and a return to standing. Across the 100 exported frames, the pelvis traveled 0.96 m horizontally, the head passed below the pelvis for 25 frames, and the head-to-pelvis line finished 13° from vertical. The run-up was slight. The requested sequence works as a first pass and still calls for an animator's timing judgment.
 
-The timed example above retained all 95 original animations. A subsequent [mesh audit](character-motion-research.md) found the character’s head went 1.17 m through the floor during the roll. Godot 4.7.2 played the new clip for exactly 5.00 seconds. The pelvis advanced 2.96 m during the first two seconds, and the skeleton changed which foot led seven times. Its head first passed below its pelvis at 2.55 s, compared with 0.90 s in the earlier single-prompt clip at the same seed. The pelvis rose another 0.16 m during recovery. When only the run duration increased to 3 s, the exported skeleton traveled 4.15 m before the roll and first inverted at 3.60 s.
+Before floor fitting was added, the timed example above retained all 95 original animations. A subsequent [mesh audit](character-motion-research.md) found the character’s head went 1.17 m through the floor during the roll. Godot 4.7.2 played the new clip for exactly 5.00 seconds. The pelvis advanced 2.96 m during the first two seconds, and the skeleton changed which foot led seven times. Its head first passed below its pelvis at 2.55 s, compared with 0.90 s in the earlier single-prompt clip at the same seed. The pelvis rose another 0.16 m during recovery. When only the run duration increased to 3 s, the exported skeleton traveled 4.15 m before the roll and first inverted at 3.60 s.
 
 In a separate paired test on seeds 0–9 with the shorter instructions “run forward”, “roll forward”, “get back up”, all ten timed exports passed the run and roll checks. Five also passed the recovery check. Five dipped upside down again late in recovery. With one sentence and the same seeds, none passed the two-second run check. The checks measure motion on the exported rig. The run needs at least 1 m travel, alternating foot leads and no inversion. The roll needs at least three inverted frames. Recovery needs at least 0.12 m of pelvis rise, no late inversion and a final torso within 25° of upright. The test uses one rig and one sequence.
 
 Changing the second instruction to a sideways roll also moved some bones during the earlier run by up to 17 cm at seed 27. Today's timing controls preserve the schedule. Preserving an approved pose or foot plant through a subsequent edit needs a separate constraint. [NVIDIA comparison and evaluation protocol](nvidia-motion-comparison.md)
 
-Replay the exported-character comparison on the original KayKit file with the same Python environment as Studio.
+Replay the original timing comparison with floor fitting disabled on the KayKit file using the Studio Python environment.
 
 ```sh
 .local/character-motion/bin/python scripts/benchmark_timed_run_roll.py /path/to/Skeleton_Minion.glb

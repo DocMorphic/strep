@@ -71,7 +71,7 @@ def generate_character_motion(payload):
                  model_sha256=motion['model_sha256'], runtime_revision=motion['runtime_revision'],
                  binary_sha256=motion['binary_sha256']))
             staging.rename(OUTPUTS / clip_id)
-        return dict(response, animation_index=report['animation_index'],
+        return dict(response, animation_index=report['animation_index'], floor=report['floor'],
                     url=f'/files/prompt-character-clips/{clip_id}/character.glb')
 
 
