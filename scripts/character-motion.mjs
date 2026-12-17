@@ -29,6 +29,7 @@ let startTime = 0,
   animationRequest;
 const urls = new Set();
 const partRows = () => [...$('parts').children];
+const standingPrompt = 'Rise from the floor to stand upright and stay standing.';
 const motionFps = 20;
 function partFrames(seconds) {
   const tenths = Math.round(seconds * 10);
@@ -55,6 +56,7 @@ function updateTiming() {
     const prompt = row.querySelector('.part-prompt');
     const duration = row.querySelector('.part-seconds');
     prompt.disabled = duration.disabled = !timed || running;
+    row.querySelector('.stand-preset').disabled = !timed || running;
     const start = end;
     end = start + partFrames(duration.valueAsNumber);
     row.querySelector('.part-range').textContent = Number.isFinite(end)
@@ -73,6 +75,25 @@ function addPart(prompt, seconds, placeholder = 'Describe the movement') {
   const action = row.querySelector('.part-prompt');
   action.value = prompt;
   action.placeholder = placeholder;
+  const preset = row.querySelector('.stand-preset');
+  preset.title = standingPrompt;
+  // Keep the original text with its row, even if another part is added later.
+  let original;
+  preset.onclick = () => {
+    const apply = original === undefined;
+    if (apply) {
+      original = action.value;
+      action.value = standingPrompt;
+    } else {
+      action.value = original;
+      original = undefined;
+    }
+    action.rows = apply ? 3 : 1; // Fallback for browsers without field-sizing.
+    preset.parentElement.classList.toggle('applied', apply);
+    preset.textContent = apply ? 'Restore previous prompt' : 'Get up and stand';
+    preset.title = apply ? original : standingPrompt;
+    action.focus();
+  };
   row.querySelector('.part-seconds').value = seconds;
   row.querySelector('.remove-part').onclick = () => {
     const neighbor = row.nextElementSibling || row.previousElementSibling;
@@ -142,6 +163,7 @@ const post = (path, body) =>
 function controls() {
   $('generate').disabled = !installed || !asset || running;
   $('file').disabled = running;
+  $('godotZip').disabled = running;
   document.querySelectorAll('.choose, #editPins, #mapping select').forEach((el) => {
     el.disabled = running;
   });
@@ -160,7 +182,7 @@ function resetClip() {
   for (const url of urls) URL.revokeObjectURL(url);
   urls.clear();
   $('exports').hidden = $('sheet').hidden = $('manifest').hidden = true;
-  $('download').hidden = $('makeSheet').hidden = true;
+  $('download').hidden = $('godotZip').hidden = $('makeSheet').hidden = true;
   $('seek').value = $('seek').max = 0;
   $('time').textContent = '0.00 s';
   $('activePart').hidden = true;
@@ -475,7 +497,7 @@ $('generateForm').onsubmit = async (event) => {
       showStage('threeCanvas');
       $('download').href = reply.url;
       $('download').download = fileStem() + '-animated.glb';
-      $('download').hidden = false;
+      $('download').hidden = $('godotZip').hidden = false;
     }
     $('exports').hidden = false;
     $('seek').max = reply.frames - 1;
@@ -493,6 +515,37 @@ $('generateForm').onsubmit = async (event) => {
 function fileStem() {
   return asset.name.replace(/\.[^.]+$/, '');
 }
+$('godotZip').onclick = async () => {
+  if (!clip?.url || running) return;
+  running = true;
+  controls();
+  try {
+    // Godot reads the sidecar on first import. Keep both names identical
+    // apart from the .import extension, with no user-controlled ZIP paths.
+    const stem = fileStem().replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 80) || 'Character';
+    const name = stem + '-animated.glb';
+    const bytes = async (url) => {
+      const response = await fetch(url);
+      if (!response.ok) throw Error('Could not load the files for Godot.');
+      return new Uint8Array(await response.arrayBuffer());
+    };
+    const [{ zipSync }, glb, settings] = await Promise.all([
+      import('three/addons/libs/fflate.module.js'), bytes(clip.url), bytes('/godot_prompt_animation.cfg')
+    ]);
+    const zip = zipSync({ [name]: glb, [name + '.import']: settings }, { level: 0 });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([zip], { type: 'application/zip' }));
+    link.download = stem + '-godot.zip';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    status('Extract both files into a fresh folder in your Godot project before importing. The settings keep the 20 fps animation keys.');
+  } catch (e) {
+    status(e.message, true);
+  } finally {
+    running = false;
+    controls();
+  }
+};
 function fileLink(id, blob, name) {
   const url = URL.createObjectURL(blob);
   urls.add(url);

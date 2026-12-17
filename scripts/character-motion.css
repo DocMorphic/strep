@@ -253,10 +253,36 @@ textarea {
   font-size: 12px;
   color: var(--muted);
 }
-.part-fields input {
+.part-fields input,
+.part-prompt {
+  display: block;
   margin-top: 3px;
   color: #f1f0eb;
   font-size: 14px;
+}
+.part-prompt {
+  min-height: 0;
+  max-height: 10rem;
+  field-sizing: content;
+}
+.part-preset {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.part:not(:last-child) .part-preset:not(.applied),
+.part-preset.applied span {
+  display: none;
+}
+.stand-preset {
+  padding: 3px 8px;
+  color: var(--accent);
+  background: #23332f;
+  border-color: #426459;
 }
 .timing-footer {
   justify-content: space-between;

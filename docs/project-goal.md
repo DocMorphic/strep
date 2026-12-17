@@ -2,6 +2,8 @@
 
 A game developer should be able to upload their own 3D or 2D character, describe a move, see that character perform it, and export the animation for their game.
 
+On 2026-12-17, Studio added [foot contact fitting and an editable standing preset](prompt-foot-contact.md). In the timed Godot example, mean sliding on the supporting foot fell 88% on KayKit and 79% on CesiumMan. Brief gaps remain during the roll. Across 120 paired development exports, clearer wording raised the three-action score from 86 to 119. One KayKit roll still failed. The next test is whether the motion looks balanced through the handoff from feet to body and back.
+
 On 2026-12-13, Studio began fitting generated motion to the uploaded character's mesh. The [Godot replay](prompt-mesh-floor.md) found no floor penetration in 4,801 samples each on KayKit and CesiumMan. Gaps still reached about 5 cm. All 160 fitted GLBs cleared the sampled floor in the [earlier study](character-motion-research.md) replay, while 35 missed an action check. Next, measure sliding and support through each contact change. [NVIDIA comparison](nvidia-motion-comparison.md)
 
 On 2026-12-11, both paths ran from a fresh checkout on an Apple M1 Max. The current editor accepts rigged humanoid GLBs and front-facing transparent PNGs with adjustable joint pins. A generated 3D clip played back in Godot. The next quality question is how closely the motion follows the prompt and fits an unfamiliar character, particularly during turns and ground contact. [Mac setup, supported files and verification](uploaded-character-motion.md)

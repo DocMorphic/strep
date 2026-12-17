@@ -13,6 +13,7 @@ STATIC = {
     '/character-motion.css': 'character-motion.css',
     '/character-motion.mjs': 'character-motion.mjs',
     '/character-motion-preview.mjs': 'character-motion-preview.mjs',
+    '/godot_prompt_animation.cfg': 'godot_prompt_animation.cfg',
     '/character-image-rig.mjs': 'character-image-rig.mjs',
     '/character-image-export.mjs': 'character-image-export.mjs',
 }

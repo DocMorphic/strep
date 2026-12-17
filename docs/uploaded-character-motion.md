@@ -26,13 +26,21 @@ Choose **Timed parts** in the editor and give each part a movement and a duratio
 | 2–3.5 s | Do a forward roll. | 1.5 |
 | 3.5–5 s | Get back up and stand. | 1.5 |
 
+If your character falls back down, try **Get up and stand** on the last part. This inserts “Rise from the floor to stand upright and stay standing.” You can edit the wording or choose **Restore previous prompt**. The duration stays the same. Regenerating can change earlier movements too.
+
 Use 2–8 parts, each at least 0.5 seconds, in 0.1-second steps, up to 10 seconds total. SprongMotion generates the parts on one continuous timeline with the neighboring motion as context. The editor checks the model's actual frame boundaries. Scrubbing shows which instruction owns the selected frame. The GLB animation stores the instructions and frame ranges in `extras.strep_timeline`. The sprite-sheet JSON stores them in `segments`. The start frame is inclusive and the end frame is exclusive. A final held GLB key sets the exact requested playback length for game engines. Run the setup command again after upgrading from the single-prompt CPU backend so Studio can use the updated runtime bridge.
 
 ## Rigged 3D characters
 
 Upload a self-contained, single-skin humanoid GLB (up to 32 MiB). The existing Strep importer checks the rig and proposes a bone mapping. Review or assign the required bones in **Character bone mapping** before generating. The exporter maps the generated joint rotations and pelvis movement to the supplied character. It reopens the GLB and compares every stored pose with the intended transfer. The downloadable file retains the character's original mesh, materials, skin and existing clips, then adds a new animation. The input limits for scales, compression, morphs and supported rigs are described in [Studio character support](studio-characters-v1.md).
 
-Studio fits the new motion to a flat floor at world Y = 0. The grid in the preview marks that floor. During a deep dip, the fit can change the pose and its timing inside a part while keeping the requested duration. The exporter checks the whole mesh at 240 Hz, including between keys. Review foot plants, sliding and any gap between the character and the floor in your engine. [Before and after in Godot](prompt-mesh-floor.md)
+Studio fits the new motion to a flat floor at world Y = 0. The grid in the preview marks that floor. When the source motion and shoe geometry give a clear indication of support, Studio adjusts the legs to reduce sliding on the planted foot. During a deep dip, the fit can change the pose and its timing inside a part while keeping the requested duration. The exporter checks the whole mesh at 240 Hz, including between keys. Review foot plants, sliding and any gap between the character and the floor in your engine. [Floor clearance](prompt-mesh-floor.md) · [Foot contact in Godot](prompt-foot-contact.md)
+
+### Import into Godot
+
+Choose **Download Godot ZIP**. Extract the GLB and its matching `.glb.import` file together into a fresh folder in your project before Godot scans it. The ZIP uses the same GLB as **Download animated GLB**. It tells Godot to keep the generated 20 fps keys and turn off animation optimization. Default key reduction can make a foot dip below the floor again.
+
+If you already imported the GLB, keep your existing import file. In the Import dock, set **Animation → FPS** to **20**, then under **Advanced → AnimationPlayer → Optimizer** turn **Enabled** off and reimport. These options apply to all animations in that GLB, so check existing clips that use a different frame rate. [Godot playback measurements](prompt-foot-contact.md#keeping-the-animation-keys-in-godot)
 
 ## 2D characters
 

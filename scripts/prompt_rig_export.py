@@ -88,7 +88,7 @@ def _append_tracks(rig, label, times, translations, rotations):
     return document, binary
 
 
-def export_motion(character_path, profile_dict, motion, output_glb, *, ground=True):
+def export_motion(character_path, profile_dict, motion, output_glb, *, ground=True, plant_feet=True):
     """Transfer Sprong's absolute pelvis in metres, scaled to the target legs plus profile offset."""
     character_path, output_glb = Path(character_path), Path(output_glb)
     if output_glb.exists():
@@ -108,7 +108,7 @@ def export_motion(character_path, profile_dict, motion, output_glb, *, ground=Tr
         rig, source, skeleton, mapping, offset, profile_dict.get('axis_alignment_xyzw'))
     if ground:
         expected, translations, rotations, mesh, floor = fit_floor(
-            rig, mapping['Hips'], translations, rotations, motion.get('segments'))
+            rig, mapping, translations, rotations, motion, scale, plant_feet=plant_feet)
     times = np.arange(len(expected), dtype=np.float32) / motion['fps']
     document, binary = _append_tracks(rig, motion['prompt'], times, translations, rotations)
     index = len(document['animations']) - 1

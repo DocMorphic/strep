@@ -2,6 +2,8 @@
 
 December 13, 2026 · Apple M1 Max · SprongMotion-14M · Godot 4.7.2
 
+The [foot contact follow-up](prompt-foot-contact.md) measures sliding, missed support and jump clearance. The commands below retain the original floor-only comparison.
+
 In the [five-second example](uploaded-character-motion.md#timing-individual-movements), the Skeleton Minion's skull went through the floor even while the hips were above ground. A shorter character can have a larger head, so scaling travel by leg length alone misses how much room the character needs to turn over.
 
 Studio now applies a [mesh fitting step](../scripts/prompt_mesh_floor.py) to single-prompt and timed 3D exports. It works after motion generation and retargeting. The model weights, 2D workflow and existing animations stay unchanged.

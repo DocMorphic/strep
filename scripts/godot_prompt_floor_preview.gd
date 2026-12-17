@@ -164,8 +164,10 @@ func stage(i: int) -> void:
 func _ready() -> void:
     data = JSON.parse_string(FileAccess.get_file_as_string("res://heights.json"))
     rate = int(data["kaykit-before"].hz)
-    label("Strep    /    Floor contact",28,9,645,43,29,Color.WHITE)
-    label("Godot playback    ·    Lowest point on the skin    ·    Floor at 0 m",29,50,680,27,16,FADED)
+    var feet: bool = data["kaykit-before"].has("run_contact")
+    label("Strep    /    Foot contact" if feet else "Strep    /    Floor contact",28,9,645,43,29,Color.WHITE)
+    var subtitle := "Run    ·    Estimated support foot    ·    Height and slide speed" if feet else "Godot playback    ·    Lowest point on the skin    ·    Floor at 0 m"
+    label(subtitle,29,50,680,27,16,FADED)
     tabs.append(button("KayKit Skeleton",789,23,200,select_actor.bind("kaykit")))
     tabs.append(button("CesiumMan",999,23,173,select_actor.bind("cesium")))
     stage(0)
@@ -183,7 +185,7 @@ func _ready() -> void:
     play_button = button("Play",28,714,125,toggle)
     paint(play_button,true)
     button("Restart",163,714,133,restart)
-    button("Worst dip",306,714,157,jump_to_dip)
+    button("Largest gap" if feet else "Worst dip",306,714,157,jump_to_dip)
     label("Space to play or pause     ·     ←  →  to step",478,714,451,46,16,FADED,HORIZONTAL_ALIGNMENT_CENTER)
     timer = label("",933,714,238,46,22,Color.WHITE,HORIZONTAL_ALIGNMENT_RIGHT)
     select_actor("kaykit")
@@ -225,6 +227,13 @@ func select_actor(key: String) -> void:
             hips = skeleton.find_bone("hips" if rig == "kaykit" else "Skeleton_torso_joint_1")
             var heights: Array = data[asset].minimum_y_m
             worst = heights.find(heights.min())
+            if data[asset].has("run_contact"):
+                var contacts: Array = data[asset].run_contact
+                var largest := -INF
+                for step in contacts.size():
+                    if contacts[step] != null and contacts[step].gap > largest:
+                        largest = contacts[step].gap
+                        worst = step
         cameras[i].size = H / scale_px
         for plot in [stages[i],overlays[i]]:
             plot.ppu = scale_px
@@ -256,6 +265,11 @@ func show_frame(t: float) -> void:
         var value := "%.3f m" % gap if gap >= 0.1 else "%.1f mm" % (1000.0 * gap)
         readings[i].text = value + (" below floor" if low < 0 else " above floor")
         readings[i].add_theme_color_override("font_color",Color("bf4216") if low < 0 else Color("007568"))
+        var contacts: Array = data[name_key].get("run_contact", [])
+        if frame < contacts.size() and contacts[frame] != null:
+            var sample: Dictionary = contacts[frame]
+            readings[i].text = "%s    %.1f mm    ·    %.1f cm/s" % [sample.side, sample.gap * 1000, sample.speed * 100]
+            readings[i].add_theme_color_override("font_color",Color("bf4216") if sample.gap > .03 else Color("007568"))
         overlays[i].low = low
         overlays[i].offset = fposmod(center.dot(RIGHT),1.0) * scale_px
         overlays[i].queue_redraw()

@@ -53,6 +53,9 @@ def test_private_source_and_missing_rig_cannot_be_requested(monkeypatch, tmp_pat
     assert studio.handle_generation(handler(body))[0] == 400
     assert studio.handle_generation(handler(dict(image_request(), source_path='example')))[0] == 400
     assert studio.studio_file('/animate').name == 'character-motion.html'
+    config = studio.studio_file('/godot_prompt_animation.cfg').read_text(encoding='utf-8')
+    assert 'animation/fps=20' in config and '"optimizer/enabled": false' in config
+    assert studio.studio_file('/other.cfg') is None
     valid = '/files/prompt-character-clips/' + 'a'*32 + '/'
     assert studio.studio_file(valid+'character.glb') == studio.OUTPUTS / ('a'*32) / 'character.glb'
     assert studio.studio_file(valid+'receipt.json') is None

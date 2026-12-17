@@ -6,6 +6,7 @@ from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 from scipy.spatial.transform import Rotation, Slerp
 
 from gltf_tools import local_matrix
+from prompt_foot_contact import fit_feet
 
 FPS = 20  # native SprongMotion keys
 HZ = 240  # also includes the 30 Hz import samples
@@ -165,7 +166,7 @@ def _lift(hip_y, constraints, required, allowance, held):
         variable = sparse.vstack((variable, variable[-1]), format='csr')
     lower = sparse.vstack(constraints, format='csr') @ variable
     bound = np.concatenate(required)
-    if bound.max() <= 0.:
+    if bound.max() <= 0. and not allowance.any():
         return np.zeros(len(hip_y))
     # Keep unrelated keys (including clear airborne motion) exactly fixed.
     # Only solve for keys contributing to a deficit or an eased contact.
@@ -189,14 +190,22 @@ def _lift(hip_y, constraints, required, allowance, held):
     return variable @ np.maximum(result.x, limits[active])
 
 
-def fit_floor(rig, hips, translations, rotations, segments):
+def fit_floor(rig, mapping, translations, rotations, motion, scale, *, plant_feet=True):
     """Adjust the new animation only. Keep the 20 Hz clock and world X/Z path."""
+    hips = mapping['Hips']
+    segments = motion.get('segments')
     mesh = MeshFloor(rig, hips)
     keys = np.arange(len(translations[hips])) / FPS
     samples = np.arange((len(keys)-1) * (HZ // FPS) + 1) / HZ
     native = _blend(keys, samples)
     rotations, retime, allowance = _ease_deep_contacts(
         rig, mesh, hips, translations, rotations, segments, keys, samples, native)
+    contact = None
+    flight = np.zeros(len(keys))
+    if plant_feet:
+        original = _worlds(rig, translations, rotations, sparse.eye(len(keys), format='csr'))
+        rotations, contact, stance, flight = fit_feet(rig, mapping, mesh, original, rotations, motion, scale)
+        allowance = np.maximum(allowance, stance)
     sampled = _rotations(rotations, keys, samples)
     poses = _worlds(rig, translations, sampled, native)
     _, required = mesh.measure(poses)
@@ -206,6 +215,8 @@ def fit_floor(rig, hips, translations, rotations, segments):
     baked = _blend(samples[indices], samples) @ native[indices]
     resampled = _rotations({n: q[indices] for n, q in sampled.items()}, samples[indices], samples)
     _, required_baked = mesh.measure(_worlds(rig, translations, resampled, baked))
+    required += native @ flight
+    required_baked += baked @ flight
     lift = _lift(poses[::HZ // FPS, hips, 1, 3], [native, baked], [required, required_baked],
                  allowance, segments is not None)
     parent = rig.parents[hips]
@@ -216,6 +227,8 @@ def fit_floor(rig, hips, translations, rotations, segments):
     report = dict(floor_y_m=0., margin_m=MARGIN, maximum_lift_m=float(lift.max()),
                   maximum_lowering_m=float(max(0., -lift.min())),
                   maximum_pose_retime_s=retime, vertices=mesh.skin.shape[0])
+    if contact is not None:
+        report['foot_contact'] = contact
     return expected, translations, rotations, mesh, report
 
 

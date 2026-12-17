@@ -33,8 +33,8 @@ def standing_cost(clip):
     return float(1 - upright.mean() + 0.1 * np.minimum(speed, 1).mean())
 
 
-def evaluate(character, profile, clip, output, ground):
-    receipt = export_motion(character, profile, clip, output, ground=ground)
+def evaluate(character, profile, clip, output, ground, *, plant_feet=False):
+    receipt = export_motion(character, profile, clip, output, ground=ground, plant_feet=plant_feet)
     rig = RigAsset.load(output)
     mapping, _ = resolve_profile(rig, profile)
     sampler = NativeSupportSampler(rig.document, rig.binary, receipt['animation_index'])
@@ -67,7 +67,7 @@ def summarize(groups, rig):
                 groups_with_success=sum(any(c[rig]['all_three'] for c in g['candidates']) for g in groups))
 
 
-def benchmark(kaykit, cesium, *, ground=False):
+def benchmark(kaykit, cesium, *, ground=False, plant_feet=False, paired=False):
     rigs = {'kaykit': (kaykit, read(ROOT / 'assets/characters/kaykit-skeleton-minion/rig-profile.json')),
             'cesium': (cesium, read(ROOT / 'assets/characters/cesium-man/rig-profile-v2.json'))}
     for path, profile in rigs.values():
@@ -75,6 +75,8 @@ def benchmark(kaykit, cesium, *, ground=False):
             raise ValueError(f'Unexpected character file {path.name}')
     report = dict(segments=PARTS, explicit=EXPLICIT, screens=SCREENS, groups=[],
                   characters={key: profile['character_sha256'] for key, (_, profile) in rigs.items()})
+    if plant_feet:
+        report['plant_feet'] = True
 
     def candidate(parts, seed, folder):
         start = perf_counter()
@@ -85,7 +87,7 @@ def benchmark(kaykit, cesium, *, ground=False):
         row = dict(seed=seed, cost=standing_cost(clip), inference_s=perf_counter() - start)
         for key, (character, profile) in rigs.items():
             output = folder / f'{key}.glb'
-            row[key] = evaluate(character, profile, clip, output, ground)
+            row[key] = evaluate(character, profile, clip, output, ground or plant_feet, plant_feet=plant_feet)
             output.unlink()
         return row
 
@@ -97,7 +99,18 @@ def benchmark(kaykit, cesium, *, ground=False):
             choice = min(range(3), key=lambda i: candidates[i]['cost'])
             report['groups'].append(dict(candidates=candidates, choice=choice,
                                          explicit=candidate(EXPLICIT, start, Path(folder))))
+            if paired:
+                report['groups'][-1]['additional_endings'] = [
+                    candidate(EXPLICIT, seed, Path(folder)) for seed in (start + 1, start + 2)]
     report['summary'] = {key: summarize(report['groups'], key) for key in rigs}
+    if paired:
+        pairs = [(old, new) for group in report['groups'] for old, new in zip(
+            group['candidates'], [group['explicit'], *group['additional_endings']], strict=True)]
+        for key in rigs:
+            results = [(old[key]['all_three'], new[key]['all_three']) for old, new in pairs]
+            report['summary'][key]['paired'] = dict(
+                seeds=len(pairs), original=sum(a for a, _ in results), explicit=sum(b for _, b in results),
+                gains=results.count((False, True)), losses=results.count((True, False)))
     report['median_generation_s'] = {
         'first': float(np.median([g['candidates'][0]['inference_s'] for g in report['groups']])),
         'explicit': float(np.median([g['explicit']['inference_s'] for g in report['groups']])),
@@ -110,5 +123,8 @@ if __name__ == '__main__':
     parser.add_argument('kaykit', type=Path)
     parser.add_argument('cesium', type=Path)
     parser.add_argument('--ground', action='store_true', help='Apply Studio mesh floor fitting to the original study')
+    parser.add_argument('--contacts', action='store_true', help='Apply floor fitting with foot contacts')
+    parser.add_argument('--paired', action='store_true', help='Compare both endings for every candidate seed')
     args = parser.parse_args()
-    print(json.dumps(benchmark(args.kaykit, args.cesium, ground=args.ground), indent=2, allow_nan=False))
+    print(json.dumps(benchmark(args.kaykit, args.cesium, ground=args.ground,
+                               plant_feet=args.contacts, paired=args.paired), indent=2, allow_nan=False))

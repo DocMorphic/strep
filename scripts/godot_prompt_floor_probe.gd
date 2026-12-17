@@ -4,6 +4,9 @@
 # godot --headless --script res://godot_prompt_floor_probe.gd -- kaykit-before.glb
 # Append --require-clear to exit nonzero on any sample below the Y=0 floor.
 # Append --dense to check at 960 Hz instead of 120 Hz and save a separate report.
+# Add --feet to save the reference contact intervals in a separate -feet.json.
+# Use --feet-from reference-feet.json on a new clip to measure the same vertices.
+# Both options also save ungated tracks at source key times and full probe rate.
 extends SceneTree
 
 const LENGTH := 5
@@ -24,6 +27,7 @@ class Surface:
     var bones: Array[int] = []
     var inverse_bind: Array[Transform3D] = []
     var influences: int
+    var feet: Dictionary = {}
 
     func prepare(rig: Skeleton3D, skin: Skin, arrays: Array) -> bool:
         if arrays[Mesh.ARRAY_BONES] == null or arrays[Mesh.ARRAY_WEIGHTS] == null:
@@ -53,20 +57,44 @@ class Surface:
                 return false
         return true
 
-    func minimum_y(world: Array[Transform3D]) -> float:
+    func identify_feet(rig: Skeleton3D, digest: HashingContext) -> void:
+        var sides := [["foot.l", "toes.l"], ["foot.r", "toes.r"]]
+        if rig.find_bone("foot.l") < 0:
+            sides = [["leg_joint_L_3", "leg_joint_L_5"], ["leg_joint_R_3", "leg_joint_R_5"]]
+        var names := bones.map(func(bone): return String(rig.get_bone_name(bone)))
+        digest.update(var_to_bytes([names, inverse_bind, points, joints, weights]))
+        for v in points.size():
+            var support := [0.0, 0.0]
+            for influence in influences:
+                var index := v * influences + influence
+                if weights[index] > 0.0:
+                    for side in 2:
+                        if names[joints[index]] in sides[side]:
+                            support[side] += weights[index]
+            if maxf(support[0], support[1]) >= 0.65:
+                feet[v] = 0 if support[0] > support[1] else 1
+
+    func minimum_y(world: Array[Transform3D], foot_points: Array) -> float:
         var transforms: Array[Transform3D] = []
         for j in bones.size():
             transforms.append(world[bones[j]] * inverse_bind[j])
         var lowest := INF
         for v in points.size():
             var y := 0.0
+            var side: int = feet.get(v, -1)
+            var point := Vector3.ZERO
             for influence in influences:
                 var index := v * influences + influence
                 if weights[index] > 0.0:
-                    y += weights[index] * (transforms[joints[index]] * points[v]).y
+                    var posed := transforms[joints[index]] * points[v]
+                    y += weights[index] * posed.y
+                    if side >= 0:
+                        point += weights[index] * posed
             if not is_finite(y):
                 return NAN
             lowest = minf(lowest, y)
+            if side >= 0:
+                foot_points[side].append(point)
         return lowest
 
 
@@ -104,6 +132,58 @@ func window_stats(heights: Array[float], start: int, end: int) -> Dictionary:
     }
 
 
+# A pivot may change the lowest vertex. Within each sample interval follow
+# one material point, choosing the one lowest at its higher endpoint.
+func reference_vertex(a: Array, b: Array) -> int:
+    var selected := -1
+    var best := INF
+    for v in a.size():
+        var high := maxf(a[v].y, b[v].y)
+        if high <= GAP_M and high < best:
+            selected = v
+            best = high
+    return selected
+
+
+# A separate, ungated measurement. Follow the vertex
+# with the lowest average height over the key pair, for each foot separately.
+func record_key(trace: Dictionary, a: Array, b: Array) -> void:
+    var low := INF
+    var best := INF
+    var selected := 0
+    for v in b.size():
+        low = minf(low, b[v].y)
+        if a and a[v].y + b[v].y < best:
+            best = a[v].y + b[v].y
+            selected = v
+    trace.minimum_y_m.append(low)
+    if a:
+        var delta: Vector3 = b[selected] - a[selected]
+        trace.distance_m.append(Vector2(delta.x, delta.z).length())
+
+
+func slip_stats(steps: Array, start: int, end: int) -> Dictionary:
+    var count := 0
+    var travel := 0.0
+    var height := 0.0
+    var peak := -INF
+    var above := 0
+    for step in steps:
+        if step.frame >= start and step.frame < end:
+            count += 1
+            travel += step.distance
+            height += step.height
+            peak = maxf(peak, step.peak)
+            if step.peak > GAP_M:
+                above += 1
+    return {
+        "foot_intervals": count, "travel_m": travel,
+        "mean_speed_m_s": travel * hz / count if count else null,
+        "mean_y_m": height / count if count else null,
+        "maximum_y_m": peak if count else null, "above_3cm_intervals": above
+    }
+
+
 func probe():
     var args: Array[String] = []
     args.assign(OS.get_cmdline_user_args())
@@ -112,8 +192,22 @@ func probe():
     if args.has("--dense"):
         hz = 960
         args.erase("--dense")
+    var measure_feet := args.has("--feet")
+    args.erase("--feet")
+    var reference := {}
+    if (args.size() == 3 and args[1] == "--feet-from" and not measure_feet
+            and args[2].get_file() == args[2] and args[2].ends_with("-feet.json")):
+        measure_feet = true
+        var data = JSON.parse_string(FileAccess.get_file_as_string("res://" + args[2]))
+        if (not data is Dictionary or not data.get("foot_contacts") is Array
+                or data.get("hz") != hz or not data.get("sha256") is String
+                or data.get("foot_reference_sha256") != data.sha256):
+            fail("Expected a matching --feet measurement at the same sample rate.")
+            return
+        reference = data
+        args.resize(1)
     if args.size() != 1 or args[0].get_file() != args[0] or args[0].get_extension() != "glb":
-        fail("Pass a project root GLB filename, optionally followed by --require-clear and --dense.")
+        fail("Pass a project root GLB, optionally --require-clear, --dense and --feet or --feet-from NAME-feet.json.")
         return
     var roll_start := 2 * hz
     var rise_start := int(3.5 * hz)
@@ -176,6 +270,25 @@ func probe():
     if vertices == 0:
         fail("Missing character geometry.")
         return
+    var digest := HashingContext.new()
+    var mesh_hash := ""
+    var contacts := []
+    var steps := []
+    var previous := []
+    var last_key := [[], []]
+    var traces := {
+        "Left": {"minimum_y_m": [], "distance_m": []},
+        "Right": {"minimum_y_m": [], "distance_m": []}
+    }
+    var sampled_feet := traces.duplicate(true)
+    if measure_feet:
+        digest.start(HashingContext.HASH_SHA256)
+        for surface in surfaces:
+            surface.identify_feet(rig, digest)
+        mesh_hash = digest.finish().hex_encode()
+        if reference and (reference.get("mesh_sha256") != mesh_hash or reference.foot_contacts.size() != LENGTH * hz):
+            fail("Reference foot measurements use different skin buffers, binds or timing.")
+            return
     var heights: Array[float] = []
     var hip_path: Array[Vector3] = []
     var hip_speed := 0.0
@@ -189,12 +302,44 @@ func probe():
         for bone in rig.get_bone_count():
             world.append(rig.global_transform * rig.get_bone_global_pose(bone))
         var lowest := INF
+        var current := [[], []]
         for surface in surfaces:
-            var y := surface.minimum_y(world)
+            var y := surface.minimum_y(world, current)
             if not is_finite(y):
                 fail("Invalid world-space skin sample.")
                 return
             lowest = minf(lowest, y)
+        if measure_feet:
+            if current[0].is_empty() or current[1].is_empty():
+                fail("No skinned foot surface on one or both sides.")
+                return
+            record_key(sampled_feet.Left, previous[0] if frame else [], current[0])
+            record_key(sampled_feet.Right, previous[1] if frame else [], current[1])
+            if frame % int(hz / 20) == 0:
+                record_key(traces.Left, last_key[0], current[0])
+                record_key(traces.Right, last_key[1], current[1])
+                last_key = current
+            if frame > 0:
+                var pair := []
+                if reference and (not reference.foot_contacts[frame-1] is Array or reference.foot_contacts[frame-1].size() != 2):
+                    fail("Missing reference foot pair.")
+                    return
+                for side in 2:
+                    var a: Array = previous[side]
+                    var b: Array = current[side]
+                    var value = reference.foot_contacts[frame-1][side] if reference else reference_vertex(a, b)
+                    if typeof(value) not in [TYPE_INT, TYPE_FLOAT] or value != int(value) or value < -1 or value >= a.size():
+                        fail("Invalid reference foot vertex.")
+                        return
+                    var v := int(value)
+                    pair.append(v)
+                    if v < 0:
+                        continue
+                    var delta: Vector3 = b[v] - a[v]
+                    steps.append({"frame": frame-1, "distance": Vector2(delta.x, delta.z).length(),
+                                  "height": (a[v].y + b[v].y) / 2, "peak": maxf(a[v].y, b[v].y)})
+                contacts.append(pair)
+            previous = current
         heights.append(lowest)
         hip_path.append(world[hip].origin)
         if frame > 0:
@@ -218,10 +363,23 @@ func probe():
         "roll": window_stats(heights, roll_start, rise_start),
         "recovery": window_stats(heights, rise_start, heights.size())
     }
+    if measure_feet:
+        result["mesh_sha256"] = mesh_hash
+        result["foot_reference_sha256"] = reference.sha256 if reference else result.sha256
+        result["feet"] = {
+            "whole": slip_stats(steps, 0, LENGTH * hz),
+            "run": slip_stats(steps, 0, roll_start),
+            "roll": slip_stats(steps, roll_start, rise_start),
+            "recovery": slip_stats(steps, rise_start, LENGTH * hz)
+        }
     print(JSON.stringify(result))
+    if measure_feet:
+        result["foot_contacts"] = contacts
+        result["foot_keys_20hz"] = traces
+        result["foot_samples"] = sampled_feet
     result["minimum_y_by_sample_m"] = heights
     result["hip_positions_m"] = hip_path.map(func(v): return [v.x, v.y, v.z])
-    var suffix := "-960hz-floor.json" if hz == 960 else "-floor.json"
+    var suffix := ("-960hz" if hz == 960 else "") + ("-feet.json" if measure_feet else "-floor.json")
     var output := FileAccess.open(path.get_basename() + suffix, FileAccess.WRITE)
     if output == null:
         fail("Cannot write the measurement report.")

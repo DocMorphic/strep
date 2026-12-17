@@ -20,11 +20,11 @@ const prompts = ['Run forward.', 'Do a forward roll.', 'Get back up and stand.']
 const parts = page.locator('#parts .part');
 const digest = (data) => createHash('sha256').update(data).digest('hex');
 
-async function generate(kind, runSeconds) {
+async function generate(kind, runSeconds, movements = prompts) {
   await parts.locator('.part-seconds').nth(0).fill(String(runSeconds));
   const seconds = [runSeconds, 1.5, 1.5];
   const boundaries = [0, runSeconds * 20, (runSeconds + 1.5) * 20, (runSeconds + 3) * 20];
-  const schedule = prompts.map((prompt, i) => ({
+  const schedule = movements.map((prompt, i) => ({
     prompt, seconds: seconds[i], seed: 27 + i, start_frame: boundaries[i], end_frame: boundaries[i + 1]
   }));
   const posted = page.waitForResponse((response) =>
@@ -106,6 +106,15 @@ try {
   const generated = await generate('rig', 2);
   const stem = basename(rig).replace(/\.glb$/i, '').replaceAll('_', '-');
   const bytes = await download('#download', stem + '-timed.glb');
+  const zip = await download('#godotZip', stem + '-godot.zip');
+  const { unzipSync } = await import('../assets/viewer/node_modules/three/examples/jsm/libs/fflate.module.js');
+  const files = unzipSync(zip);
+  const name = Object.keys(files).find((key) => key.endsWith('.glb'));
+  assert.match(name, /^[a-zA-Z0-9_-]+-animated\.glb$/);
+  assert.deepEqual(Object.keys(files).sort(), [name, name + '.import']);
+  assert.deepEqual(Buffer.from(files[name]), bytes);
+  assert.deepEqual(Buffer.from(files[name + '.import']),
+    await readFile(new URL('./godot_prompt_animation.cfg', import.meta.url)));
   const original = gltf(await readFile(rig)), exported = gltf(bytes);
   const prior = original.animations || [];
   assert.deepEqual(exported.animations.slice(0, -1), prior);
@@ -136,9 +145,34 @@ try {
   assert.deepEqual(longer.animations.slice(0, -1), prior);
   assert.deepEqual(longer.animations.at(-1).extras.strep_timeline,
     {fps: longerRig.fps, frames: longerRig.frames, segments: longerRig.segments});
+
+  const ending = 'Rise from the floor to stand upright and stay standing.';
+  const last = parts.nth(2);
+  const movement = last.locator('.part-prompt');
+  const preset = page.getByRole('button', {name: 'Get up and stand'});
+  const restore = last.getByRole('button', {name: 'Restore previous prompt'});
+  assert.equal(await preset.count(), 1);
+  await preset.click();
+  assert.equal(await movement.inputValue(), ending);
+  assert.equal(await last.locator('.part-seconds').inputValue(), '1.5');
+  assert.equal(await page.locator('#timingTotal').innerText(), '6 s total');
+  await movement.fill('Stand up and wave.');
+  await page.locator('#addPart').click();
+  assert.equal(await movement.inputValue(), 'Stand up and wave.');
+  assert.equal(await preset.count(), 1);
+  await restore.click();
+  assert.equal(await movement.inputValue(), prompts[2]);
+  await parts.last().locator('.remove-part').click();
+  await preset.click();
+  const standing = await generate('rig', 2, [...prompts.slice(0, -1), ending]);
+  const standingGLB = gltf(await download('#download', stem + '-stand.glb'));
+  assert.deepEqual(standingGLB.animations.at(-1).extras.strep_timeline.segments, standing.segments);
+  await restore.click();
+  assert.equal(await movement.inputValue(), prompts[2]);
   await page.locator('#file').setInputFiles(image);
   await page.locator('#pinView').waitFor({state: 'visible'});
   const twoSeconds = await generate('image', 2);
+  assert.equal(await page.locator('#godotZip').isVisible(), false);
   await page.locator('#makeSheet').click();
   const manifest = JSON.parse(await download('#manifest', 'image-frames.json'));
   assert.deepEqual(manifest.segments, twoSeconds.segments);

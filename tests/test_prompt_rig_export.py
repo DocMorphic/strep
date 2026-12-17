@@ -146,6 +146,152 @@ def inspect_export(path, profile):
     return rig, mapping, sampler
 
 
+def stance_motion(heights, travel=0.):
+    motion = pitch_motion(np.zeros(len(heights)), heights)
+    roots = motion['root_positions']
+    delta = np.zeros_like(roots)
+    delta[:, 0] = np.linspace(0, travel, len(heights)) - roots[:, 0]
+    delta[:, 2] = -roots[:, 2]
+    roots += delta
+    motion['joint_positions'] += delta[:, None]
+    return motion
+
+
+def test_stance_reduces_slip_on_skin_preserving_path_raised_leg_and_hold(tmp_path):
+    character, profile_path = fixture(tmp_path, 'hero', helpers=True, reverse=True, axes=27, optional=False)
+    profile = read(profile_path)
+    motion = stance_motion([.85] * 20, travel=.05)
+    motion['segments'] = [
+        dict(prompt='kick', seconds=.5, start_frame=0, end_frame=10, seed=5),
+        dict(prompt='hold', seconds=.5, start_frame=10, end_frame=20, seed=6)]
+    # One leg is held forward. Preserve its authored orientation even while the
+    # standing foot is sliding slowly enough to trigger the contact fit.
+    hip, *leg = [motion['joint_names'].index('r_' + joint) for joint in ('hip', 'knee', 'ankle', 'foot')]
+    raise_leg = Rotation.from_euler('x', -90, degrees=True)
+    motion['local_rotations'][:, hip] = raise_leg.as_quat()
+    joints = motion['joint_positions']
+    pivot = joints[:, hip:hip+1]
+    joints[:, leg] = pivot + (joints[:, leg] - pivot) @ raise_leg.as_matrix().T
+    before, after = tmp_path / 'before.glb', tmp_path / 'after.glb'
+    exporter.export_motion(character, profile, motion, before, plant_feet=False)
+    result = exporter.export_motion(character, profile, motion, after)
+    assert result['floor']['foot_contact']['intervals'] == {'Left': 19, 'Right': 0}
+    rig, mapping, original = inspect_export(before, profile)
+    saved, _, corrected = inspect_export(after, profile)
+    shoe = np.asarray(rig.joints)[rig.primitives[0]['joints'][:, 0]] == mapping['LeftFoot']
+    assert shoe.sum() == 3
+    travel = []
+    for t in np.linspace(0., 1., 121):
+        a, b = original.sample(t), corrected.sample(t)
+        vertices = saved.vertices(b)
+        assert vertices[:, 1].min() >= 0.
+        travel.append([v[shoe, 0].mean() for v in (rig.vertices(a), vertices)])
+        np.testing.assert_allclose(a[mapping['Hips'], [0, 2], 3], b[mapping['Hips'], [0, 2], 3], atol=1e-6)
+        for role in ('RightLeg', 'RightShin', 'RightFoot', 'Head'):
+            np.testing.assert_allclose(a[mapping[role], :3, :3], b[mapping[role], :3, :3], atol=1e-6)
+        for parent, child in (('LeftLeg', 'LeftShin'), ('LeftShin', 'LeftFoot')):
+            lengths = [np.linalg.norm(p[mapping[child], :3, 3] - p[mapping[parent], :3, 3]) for p in (a, b)]
+            assert lengths[0] == pytest.approx(lengths[1], abs=1e-6)
+    prior, fitted = abs(np.diff(travel, axis=0)).sum(axis=0)
+    assert prior > .05 and fitted < .4 * prior
+    np.testing.assert_array_equal(corrected.sample(1.), corrected.sample(float(np.float32(.95))))
+
+
+def test_jump_keeps_scaled_clearance_between_two_foot_supports(tmp_path):
+    character, profile_path = fixture(tmp_path, 'hero')
+    profile = read(profile_path)
+    motion = stance_motion([.77]*5 + [.80, .83, .88, .91, .88, .83, .80] + [.77]*5)
+    before, after = tmp_path / 'before.glb', tmp_path / 'after.glb'
+    exporter.export_motion(character, profile, motion, before, plant_feet=False)
+    result = exporter.export_motion(character, profile, motion, after)
+    rig, _, original = inspect_export(before, profile)
+    saved, _, corrected = inspect_export(after, profile)
+    lift = result['floor']['foot_contact']['source_flight_scaled_m']
+    assert lift == pytest.approx(.14 * result['leg_scale'])
+    assert rig.vertices(original.sample(.4))[:, 1].min() < lift
+    assert saved.vertices(corrected.sample(.4))[:, 1].min() >= lift
+    for t in (0., .8):
+        assert 0. <= saved.vertices(corrected.sample(t))[:, 1].min() < .01
+
+
+def test_slow_apex_of_short_hop_is_not_double_support(tmp_path):
+    character, profile_path = fixture(tmp_path, 'hero')
+    heights = [.85]*4 + [.885, .909, .909, .909, .885] + [.85]*4
+    result = exporter.export_motion(character, read(profile_path), stance_motion(heights), tmp_path / 'hop.glb')
+    contact = result['floor']['foot_contact']
+    assert contact['source_flight_scaled_m'] == pytest.approx(.059 * result['leg_scale'])
+    assert contact['intervals'] == {'Left': 6, 'Right': 6}
+
+
+def test_missing_shoe_geometry_falls_back_to_floor_only(tmp_path):
+    from prompt_foot_contact import fit_feet
+    from prompt_mesh_floor import MeshFloor
+
+    character, profile = fixture(tmp_path, 'hero', optional=False)
+    rig = RigAsset.load(character)
+    mapping, _ = resolve_profile(rig, read(profile))
+    # Bind the left shoe to the shin instead. The mapped foot has no surface.
+    joints = rig.primitives[0]['joints']
+    left = list(rig.joints).index(mapping['LeftFoot'])
+    rig.primitives[0]['joints'] = np.where(joints == left, list(rig.joints).index(mapping['LeftShin']), joints)
+    world = np.repeat(rig.reference[None], 8, axis=0)
+    rotations = {}
+    fitted, report, allowance, flight = fit_feet(
+        rig, mapping, MeshFloor(rig, mapping['Hips']), world, rotations, stance_motion([.85]*8), 1.)
+    assert fitted is rotations and report is None
+    assert not allowance.any() and not flight.any()
+
+
+def test_nearly_straight_knee_does_not_flip_across_the_leg():
+    from prompt_foot_contact import _leg_turns
+
+    poses = np.tile(np.eye(4), (2, 3, 1, 1))
+    poses[:, 0, 1, 3] = 1.
+    poses[:, 1, 1, 3] = .5
+    poses[:, 1, 2, 3] = [-1e-8, 1e-8]
+    turns = _leg_turns(poses, [0, 1, 2], np.tile([0., .07, 0.], (2, 1)))
+    for turn in turns:
+        np.testing.assert_allclose(turn[0], turn[1], atol=1e-5)
+
+
+@pytest.mark.parametrize('heights', [[1.25] * 8, [.85, .85]])
+def test_airborne_and_isolated_support_keep_floor_only_result(tmp_path, heights):
+    character, profile_path = fixture(tmp_path, 'hero')
+    motion = stance_motion(heights)
+    before, after = tmp_path / 'before.glb', tmp_path / 'after.glb'
+    exporter.export_motion(character, read(profile_path), motion, before, plant_feet=False)
+    result = exporter.export_motion(character, read(profile_path), motion, after)
+    assert 'foot_contact' not in result['floor']
+    assert sha256(before) == sha256(after)
+
+
+def test_pivot_uses_same_material_point_even_when_lowest_vertex_changes_batch():
+    from scipy import sparse
+    from prompt_foot_contact import _shoe_travel
+
+    poses = np.tile(np.eye(4), (2, 2, 1, 1))
+    poses[1, 0, 1, 3] = .05
+    poses[0, 1, 1, 3] = .02
+    poses[:, 1, 0, 3] = [.20, .21]
+    skin = sparse.csr_matrix((np.ones(2049), (np.arange(2049), [3]*2048 + [7])), shape=(2049, 8))
+    height, travel = _shoe_travel(skin, poses)
+    np.testing.assert_array_equal(height, [0., 0.])
+    np.testing.assert_allclose(travel, [[.01, 0.]])
+
+
+def test_run_score_counts_hovering_shoes_and_double_support():
+    from check_prompt_floor import run_contact_stats
+
+    data = dict(hz=120, foot_samples={
+        'Left': dict(minimum_y_m=[.08]*6, distance_m=[.002]*6),
+        'Right': dict(minimum_y_m=[.01]*6, distance_m=[0.]*6)})
+    stats, schedule = run_contact_stats(data, {'Left': [True], 'Right': [True]})
+    assert stats['samples'] == 12 and stats['above_3cm'] == 6
+    assert stats['mean_slide_m_s'] == pytest.approx(.12)
+    assert stats['mean_gap_m'] == pytest.approx(.045)
+    assert schedule[0]['side'] == 'Left' and schedule[6] is None
+
+
 def test_grounding_catches_between_key_dip_and_uses_world_up(tmp_path):
     character, profile_path = fixture(tmp_path, 'hero', helpers=True, reverse=True, axes=34)
     profile = read(profile_path)
