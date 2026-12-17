@@ -33,5 +33,11 @@ class WaveHandoffTests(unittest.TestCase):
     def test_bad_digest(self):
         self.row['sha256']='../escape';self.save([self.row])
         with self.assertRaisesRegex(ValueError,'digest'):wave.verify(self.root)
+    def test_deep_original_path_is_shortened(self):
+        row=dict(logical_path='main/reports/'+('job-id/'*40)+'candidate.glb',sha256='a'*64)
+        target=wave.working_path(Path('workspace'),row)
+        self.assertEqual(target,Path('workspace/imports/main')/('a'*64+'.glb'))
+    def test_dev_study_layout_is_preserved(self):
+        self.assertEqual(wave.working_path(Path('workspace'),self.row),Path('workspace/reports/study/result.json'))
 
 if __name__=='__main__':unittest.main()

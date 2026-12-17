@@ -43,6 +43,12 @@ def collect(main, dev, output, extras=()):
     for study in STUDIES:
         for p in (dev/'reports'/study).rglob('*'):
             if p.is_file():enqueue(p,'complete requested study')
+    # These are literal preconditions in the historical curve launcher,
+    # not explicit request.json input bindings.
+    for study in ('wave-region-curve-v1','wave-region-curve-replay-v3'):
+        for p in (dev/'reports'/study/'guard').rglob('*'):
+            if p.is_file():enqueue(p,'literal launcher prerequisite')
+        enqueue(dev/'reports'/study/'resource-replay.json','prerequisite guard replay')
     for p in extras:enqueue(Path(p),'explicit provenance/input')
     while queue:
         p,reason,expected=queue.popleft();key=str(p).lower()

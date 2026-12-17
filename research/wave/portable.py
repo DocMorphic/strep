@@ -33,6 +33,10 @@ def safe_relative(value):
     if not p.parts or p.parts[0] not in ('dev','main'):raise ValueError('Unknown archive root')
     return p
 
+def working_path(output,row):
+    rel=safe_relative(row['logical_path'])
+    return output/Path(*rel.parts[1:]) if rel.parts[0]=='dev' else output/'imports/main'/(row['sha256']+rel.suffix)
+
 def verify(bundle):
     manifest=read(bundle/'manifest.json');seen=set();objects=set()
     versions=[dict(logical_path='main/historical-versions/'+r['sha256']+'/'+r['name'],**r) for r in manifest.get('historical_versions',[])]
@@ -59,7 +63,10 @@ def prepare(bundle,output,experiment,commit):
     mapping={};destinations={}
     for row in manifest['files']:
         rel=safe_relative(row['logical_path'])
-        dest=output/Path(*rel.parts[1:]) if rel.parts[0]=='dev' else output/'imports'/rel
+        # Main-checkout inputs include deeply nested job IDs. Hash-address them
+        # in the working copy to avoid Windows MAX_PATH; retain every original
+        # location in the manifest and relocation map.
+        dest=working_path(output,row)
         if rel.parts[:2]==('dev','scripts'):
             if not dest.is_file() or sha(dest)!=row['sha256']:raise ValueError('Historical method differs from designated source: '+str(rel))
         else:
