@@ -1,0 +1,7 @@
+# CPU replay/optimizer runtime. CPython 3.10.21; no Kimodo, torch or CUDA.
+numpy==2.2.6
+scipy==1.15.3
+trimesh==5.1.0
+rtree==1.4.1
+threadpoolctl==3.6.0
+psutil==7.2.2
