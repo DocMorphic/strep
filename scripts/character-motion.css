@@ -152,6 +152,26 @@ button:disabled {
   opacity: 0.42;
   cursor: default;
 }
+#mannequins {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 12px;
+  font-size: 14px;
+}
+#mannequins span {
+  margin-right: auto;
+  font-weight: 550;
+}
+#mannequins button {
+  padding: 6px 12px;
+}
+#mannequins [aria-pressed="true"] {
+  color: #17241f;
+  border-color: var(--accent);
+  background: var(--accent);
+}
 h1 {
   font-size: clamp(26px, 3.2vw, 40px);
   font-weight: 640;

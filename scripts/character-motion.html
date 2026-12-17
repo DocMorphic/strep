@@ -43,6 +43,11 @@
       <aside>
         <h1>Animate a character</h1>
         <input id="file" type="file" accept=".glb,.png,image/png,model/gltf-binary" hidden />
+        <div id="mannequins" role="group" aria-label="Gray mannequin" hidden>
+          <span>Gray mannequin</span>
+          <button type="button" data-body="male" aria-pressed="false" hidden>Male</button>
+          <button type="button" data-body="female" aria-pressed="false" hidden>Female</button>
+        </div>
         <button class="choose" id="replace" hidden>Change character</button>
         <details id="mappingPanel" hidden>
           <summary>Character bone mapping</summary>

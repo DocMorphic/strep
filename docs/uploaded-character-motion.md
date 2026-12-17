@@ -16,9 +16,21 @@ npm ci --ignore-scripts --prefix assets/viewer
 
 The installer verifies the pinned runtime revision and model checksum, compiles the CPU executable, and retains the license files under `.local/sprong-motion/`. The original Kimodo research pipeline has its own setup and evidence. [SprongMotion model and limitations](https://huggingface.co/SegerEnd/SprongMotion-14M) · [CPU runtime and license](https://github.com/SegerEnd/sprongmotion-runtime)
 
+## Gray human mannequins
+
+When the two example rigs are installed, Studio opens with a matte gray human. Use **Male** or **Female** to change the mannequin, or **Change character** to load your own file. Switching bodies keeps the prompt and durations. Generate again to see the motion on the selected body. The camera follows the mannequin across the floor while you play or scrub. You can still orbit and zoom.
+
+The examples use the [Quaternius Universal Base Characters Standard pack](https://quaternius.com/packs/universalbasecharacters.html). The source checkout omits the model files. On another machine, extract the pack and point the installer at the **Godot - UE** directory containing both `Superhero_*_FullBody.gltf` and `.bin` pairs. Run the command from the project root and reload Studio.
+
+```sh
+.local/character-motion/bin/python scripts/prompt_mannequins.py "/path/to/Base Characters/Godot - UE"
+```
+
+The installer checks the source hashes, keeps the geometry and skin, and replaces textures and vertex colors with a single gray material. It stores the two GLBs in the local character library. The downloaded GLB and Godot ZIP use the same material. Uploads keep their own materials, and Studio still supports file uploads without the examples.
+
 ## Timing individual movements
 
-Choose **Timed parts** in the editor and give each part a movement and a duration. For the KayKit Skeleton Minion example, enter the following and set **Seed** to **27**.
+Choose **Timed parts** in the editor and give each part a movement and a duration. To replay the [gray mannequin comparison](prompt-foot-contact.md#gray-human-mannequins), enter the following and set **Seed** to **27**.
 
 | Time in the exported clip | Movement | Seconds |
 | --- | --- | --- |

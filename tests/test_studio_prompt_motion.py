@@ -18,6 +18,54 @@ def image_request():
     return dict(kind='image', prompt='A slow sideways shuffle', seconds=1.5, seed=3)
 
 
+def test_optional_mannequins_preserve_geometry_and_existing_profile(tmp_path, monkeypatch):
+    import prompt_mannequins as examples
+    import studio_characters as characters
+    from rig_asset import RigAsset
+    from strep import read, save, sha256
+    from test_native_rig_transfer import fixture
+
+    monkeypatch.setattr(characters, 'ASSETS', tmp_path / 'characters')
+    monkeypatch.setattr(examples, 'INDEX', tmp_path / 'index.json')
+    monkeypatch.setattr(examples, 'SOURCES', tmp_path)
+    assert examples.available() == {}
+    examples.INDEX.write_text('broken', encoding='utf-8')
+    assert examples.available() == {}
+    for body in examples.BODIES:
+        stem = f'Superhero_{body.title()}_FullBody'
+        path, profile = fixture(tmp_path, stem)
+        rig = RigAsset.load(path)
+        doc, binary = tmp_path / (stem + '.gltf'), tmp_path / (stem + '.bin')
+        binary.write_bytes(rig.binary)
+        rig.document['images'] = [dict(uri='not-needed.png')]
+        rig.document['meshes'][0]['primitives'][0]['attributes']['COLOR_0'] = 0
+        save(doc, rig.document)
+        save(tmp_path / (stem + '.profile-v2.json'), read(profile))
+        save(tmp_path / (stem + '.packing.json'), dict(resources={p.name: sha256(p) for p in (doc, binary)}))
+    ids = examples.install(tmp_path)
+    assert ids == examples.available() and ids['male'] != ids['female']
+    for body, (path, profile) in examples.comparison_rigs().items():
+        converted = RigAsset.load(path)
+        original = RigAsset.load(tmp_path / f'Superhero_{body.title()}_FullBody.glb')
+        assert converted.binary == original.binary
+        assert converted.document['nodes'] == original.document['nodes']
+        assert converted.document['skins'] == original.document['skins']
+        assert 'images' not in converted.document
+        assert converted.document['materials'][0]['name'] == 'Matte gray'
+        assert 'COLOR_0' not in converted.document['meshes'][0]['primitives'][0]['attributes']
+        assert characters.details(ids[body])['profile'] == profile
+    selected, profile = examples.comparison_rigs()['female']
+    profile['notes'] = 'Artist adjustment'
+    characters.save_profile(dict(asset_id=ids['female'], profile=profile))
+    assert examples.install(tmp_path) == ids
+    assert characters.details(ids['female'])['profile']['notes'] == 'Artist adjustment'
+    assert sha256(selected) == ids['female']
+    (tmp_path / 'Superhero_Female_FullBody.bin').write_bytes(b'changed')
+    with pytest.raises(ValueError, match='Unexpected Quaternius'):
+        examples.install(tmp_path)
+    assert examples.available() == ids
+
+
 def handler(payload, origin='http://localhost:8768', content_type='application/json'):
     data = json.dumps(payload).encode()
     return SimpleNamespace(

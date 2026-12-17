@@ -187,7 +187,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get('Host') not in self.server.allowed_hosts:return self.respond(403,{'error':'Loopback host required'})
         if urlsplit(self.path).path == '/api/character-motion':
             from sprong_motion import is_installed
-            return self.respond(200, {'installed': is_installed()})
+            from prompt_mannequins import available
+            return self.respond(200, {'installed': is_installed(), 'mannequins': available()})
         from studio_surface_clip_routes import dispatch_get as dispatch_surface_get
         if dispatch_surface_get(self):return
         from studio_prop_routes import dispatch_get

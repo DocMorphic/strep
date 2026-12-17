@@ -59,7 +59,9 @@ class Surface:
 
     func identify_feet(rig: Skeleton3D, digest: HashingContext) -> void:
         var sides := [["foot.l", "toes.l"], ["foot.r", "toes.r"]]
-        if rig.find_bone("foot.l") < 0:
+        if rig.find_bone("foot_l") >= 0:
+            sides = [["foot_l", "ball_l"], ["foot_r", "ball_r"]]
+        elif rig.find_bone("foot.l") < 0:
             sides = [["leg_joint_L_3", "leg_joint_L_5"], ["leg_joint_R_3", "leg_joint_R_5"]]
         var names := bones.map(func(bone): return String(rig.get_bone_name(bone)))
         digest.update(var_to_bytes([names, inverse_bind, points, joints, weights]))
@@ -229,10 +231,13 @@ func probe():
     var hip := rig.find_bone("hips")
     var head := rig.find_bone("head")
     if hip < 0:
+        hip = rig.find_bone("pelvis")
+        head = rig.find_bone("Head")
+    if hip < 0:
         hip = rig.find_bone("Skeleton_torso_joint_1")
         head = rig.find_bone("Skeleton_neck_joint_2")
     if hip < 0 or head < 0:
-        fail("Expected KayKit Skeleton Minion or CesiumMan.")
+        fail("Expected a Strep mannequin, KayKit Skeleton Minion or CesiumMan.")
         return
     var generated: Array[String] = []
     for key in player.get_animation_list():

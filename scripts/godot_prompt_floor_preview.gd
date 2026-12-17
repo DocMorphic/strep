@@ -13,6 +13,11 @@ const RIGHT := Vector3(EYE.z, 0.0, -EYE.x)
 
 var data: Dictionary
 var rig := ""
+var models := ["male", "female"]
+const NAMES := {"male": "Male mannequin", "female": "Female mannequin",
+    "kaykit": "KayKit Skeleton", "cesium": "CesiumMan"}
+const HIP_BONES := {"male": "pelvis", "female": "pelvis",
+    "kaykit": "hips", "cesium": "Skeleton_torso_joint_1"}
 var players: Array[AnimationPlayer] = []
 var cameras: Array[Camera3D] = []
 var views: Array[SubViewport] = []
@@ -163,13 +168,16 @@ func stage(i: int) -> void:
 
 func _ready() -> void:
     data = JSON.parse_string(FileAccess.get_file_as_string("res://heights.json"))
-    rate = int(data["kaykit-before"].hz)
-    var feet: bool = data["kaykit-before"].has("run_contact")
+    if data.has("kaykit-before"):
+        models = ["kaykit", "cesium"]
+    var first: Dictionary = data[models[0] + "-before"]
+    rate = int(first.hz)
+    var feet: bool = first.has("run_contact")
     label("Strep    /    Foot contact" if feet else "Strep    /    Floor contact",28,9,645,43,29,Color.WHITE)
-    var subtitle := "Run    ·    Estimated support foot    ·    Height and slide speed" if feet else "Godot playback    ·    Lowest point on the skin    ·    Floor at 0 m"
+    var subtitle := "Godot playback    ·    Foot height and slide during stance    ·    Floor at 0 m" if feet else "Godot playback    ·    Lowest point on the skin    ·    Floor at 0 m"
     label(subtitle,29,50,680,27,16,FADED)
-    tabs.append(button("KayKit Skeleton",789,23,200,select_actor.bind("kaykit")))
-    tabs.append(button("CesiumMan",999,23,173,select_actor.bind("cesium")))
+    for i in models.size():
+        tabs.append(button(NAMES[models[i]],758+i*212,23,202,select_actor.bind(models[i])))
     stage(0)
     stage(1)
     timeline = HSlider.new()
@@ -188,7 +196,7 @@ func _ready() -> void:
     button("Largest gap" if feet else "Worst dip",306,714,157,jump_to_dip)
     label("Space to play or pause     ·     ←  →  to step",478,714,451,46,16,FADED,HORIZONTAL_ALIGNMENT_CENTER)
     timer = label("",933,714,238,46,22,Color.WHITE,HORIZONTAL_ALIGNMENT_RIGHT)
-    select_actor("kaykit")
+    select_actor(models[0])
 
 
 func select_actor(key: String) -> void:
@@ -196,10 +204,10 @@ func select_actor(key: String) -> void:
         return
     var inspect := rig == "" or (not playing and int(round(current*rate)) == worst)
     rig = key
-    paint(tabs[0],rig == "kaykit")
-    paint(tabs[1],rig == "cesium")
-    floor_px = 296.0 if rig == "kaykit" else 334.0
-    scale_px = 126.0 if rig == "kaykit" else 201.0
+    for i in models.size():
+        paint(tabs[i],rig == models[i])
+    floor_px = {"kaykit": 296.0, "cesium": 334.0}.get(rig,409.0)
+    scale_px = {"kaykit": 126.0, "cesium": 201.0}.get(rig,196.0)
     for actor in actors:
         actor.free()
     actors.clear()
@@ -224,7 +232,7 @@ func select_actor(key: String) -> void:
         players.append(player)
         if i == 0:
             skeleton = actor.find_children("*","Skeleton3D",true,false)[0]
-            hips = skeleton.find_bone("hips" if rig == "kaykit" else "Skeleton_torso_joint_1")
+            hips = skeleton.find_bone(HIP_BONES[rig])
             var heights: Array = data[asset].minimum_y_m
             worst = heights.find(heights.min())
             if data[asset].has("run_contact"):

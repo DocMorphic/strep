@@ -4,6 +4,24 @@ December 17, 2026 · Apple M1 Max · SprongMotion-14M · Godot 4.7.2
 
 In the [timed Studio example](uploaded-character-motion.md#timing-individual-movements), the [first floor fit](prompt-mesh-floor.md) stopped the character from passing through the ground. KayKit could still balance on the tip of the swinging shoe while the supporting foot hung 12 cm up. Measuring the lowest point on the *whole* character hid that mistake.
 
+## Gray human mannequins
+
+The default comparison uses two [matte gray human rigs](uploaded-character-motion.md#gray-human-mannequins). After installing them, run the following command and open the printed Godot project. Press **F5** to compare the floor-only version on the left with foot fitting on the right. Both use the same five-second motion at seed 27 with the Godot ZIP import settings.
+
+```sh
+.local/character-motion/bin/python scripts/check_prompt_floor.py --godot /path/to/Godot
+```
+
+| Godot 4.7.2 at 120 Hz | Male | Female |
+| --- | ---: | ---: |
+| Mean slide during estimated run support | 34.0 → 11.1 cm/s | 28.8 → 11.2 cm/s |
+| Support samples over 3 cm high | 7 → 4 of 144 | 13 → 5 of 144 |
+| Horizontal travel over 2 s | 6.97 m | 6.88 m |
+
+The initial fit left the standing poses 28 and 36 mm above ground. Allowing up to 15 cm of downward adjustment in source units during stance, up from 10 cm, brought both final poses to 6 mm. This limit applies to fitted 3D exports. The solver still checks the full surface and protects detected jumps. The earlier paired action scores below stayed unchanged when retested on all 240 exports.
+
+Both Studio ZIP downloads cleared all 4,801 samples per rig at 960 Hz in a new Godot project. Both rigs briefly float during the transition out of the roll. At 3.70 s, maximum gaps reached 10.1 and 11.1 cm.
+
 ## What changed
 
 The [contact pass](../scripts/prompt_foot_contact.py) estimates stance from low, slow ankle or toe motion while the original skeleton is upright. It requires two consecutive 20 Hz intervals to fit a foot. It finds vertices with at least 65% of their weight on the mapped foot and its descendants. Without sustained support or three such points on each shoe, the exporter uses the earlier floor fit.

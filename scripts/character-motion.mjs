@@ -28,6 +28,7 @@ let startTime = 0,
   viewFrame = -1,
   animationRequest;
 const urls = new Set();
+const bodies = [...document.querySelectorAll('#mannequins button')];
 const partRows = () => [...$('parts').children];
 const standingPrompt = 'Rise from the floor to stand upright and stay standing.';
 const motionFps = 20;
@@ -164,6 +165,10 @@ function controls() {
   $('generate').disabled = !installed || !asset || running;
   $('file').disabled = running;
   $('godotZip').disabled = running;
+  for (const button of bodies) {
+    button.disabled = running;
+    button.setAttribute('aria-pressed', String(asset?.body === button.dataset.body));
+  }
   document.querySelectorAll('.choose, #editPins, #mapping select').forEach((el) => {
     el.disabled = running;
   });
@@ -315,10 +320,10 @@ async function loadRig(url, index) {
     const { createRigPreview } = await import('./character-motion-preview.mjs');
     preview = createRigPreview($('threeCanvas'));
   }
-  return preview.load(url, index);
+  return preview.load(url, index, Boolean(asset?.body));
 }
-async function loadFile(file) {
-  if (!file || running) return;
+async function loadFile(file, example = null) {
+  if ((!file && !example) || running) return;
   const id = ++ticket;
   resetClip();
   preview?.clear();
@@ -330,31 +335,34 @@ async function loadFile(file) {
   $('assetName').textContent = 'Preview';
   $('format').textContent = '';
   try {
-    if (file.size > 32 * 1024 * 1024) throw Error('Choose a file up to 32 MiB.');
-    const type = file.name.split('.').pop().toLowerCase();
-    if (!['glb', 'png'].includes(type)) throw Error('Choose a rigged GLB or a transparent PNG.');
-    status('Opening ' + file.name + '…');
-    const next =
-      type === 'png'
-        ? await readImage(file)
-        : {
-            kind: 'rig',
-            info: await request('/api/characters/import', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/octet-stream',
-                'X-Filename': encodeURIComponent(file.name)
-              },
-              body: file
-            })
-          };
+    let next;
+    if (example) {
+      status('Opening gray mannequin…');
+      const info = await request('/api/characters/' + example.id);
+      next = { kind: 'rig', body: example.body, name: info.name, info };
+    } else {
+      if (file.size > 32 * 1024 * 1024) throw Error('Choose a file up to 32 MiB.');
+      const type = file.name.split('.').pop().toLowerCase();
+      if (!['glb', 'png'].includes(type)) throw Error('Choose a rigged GLB or a transparent PNG.');
+      status('Opening ' + file.name + '…');
+      if (type === 'png') {
+        next = await readImage(file);
+      } else {
+        const info = await request('/api/characters/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/octet-stream', 'X-Filename': encodeURIComponent(file.name) },
+          body: file
+        });
+        next = { kind: 'rig', info };
+      }
+      next.name = file.name;
+    }
     if (id !== ticket) {
       if (next.url) URL.revokeObjectURL(next.url);
       return;
     }
     asset = next;
-    asset.name = file.name;
-    $('assetName').textContent = file.name;
+    $('assetName').textContent = asset.name;
     $('replace').hidden = false;
     $('format').textContent =
       asset.kind === 'image' ? asset.pixels.width + ' × ' + asset.pixels.height + ' px' : 'Rigged GLB';
@@ -366,7 +374,7 @@ async function loadFile(file) {
       $('mappingPanel').hidden = false;
       mappingPanel(asset.info);
       showStage('threeCanvas');
-      status('Check the bone mapping, then describe a movement.');
+      status(example ? 'Describe a movement or set a duration for each part.' : 'Check the bone mapping, then describe a movement.');
       await loadRig(asset.info.glb_url);
     }
   } catch (e) {
@@ -610,7 +618,18 @@ try {
     ? 'SprongMotion · Local CPU'
     : 'Install the local model with python3 scripts/sprong_motion.py setup';
   $('engineDot').classList.toggle('ready', installed);
+  for (const button of bodies) {
+    const body = button.dataset.body;
+    const id = result.mannequins?.[body];
+    if (!id) continue;
+    $('mannequins').hidden = button.hidden = false;
+    button.onclick = () => {
+      if (asset?.body !== body) return loadFile(null, { id, body });
+    };
+  }
   controls();
+  // Don't replace a file that the user dropped while Studio was starting.
+  if (!ticket) await bodies.find((button) => !button.hidden)?.onclick();
 } catch (e) {
   status(e.message, true);
 }

@@ -19,9 +19,12 @@ export function createRigPreview(canvas) {
   const camera = new THREE.PerspectiveCamera(36, 1, 0.01, 1000);
   const controls = new OrbitControls(camera, canvas);
   const loader = new GLTFLoader();
+  const lastRoot = new THREE.Vector3();
+  const step = new THREE.Vector3();
   let model,
     mixer,
     action,
+    follow,
     version = 0;
   function paint() {
     if (!canvas.clientWidth || !canvas.clientHeight) return;
@@ -49,7 +52,7 @@ export function createRigPreview(canvas) {
       scene.remove(model);
       release(model);
     }
-    model = mixer = action = null;
+    model = mixer = action = follow = null;
   }
   controls.addEventListener('change', paint);
   new ResizeObserver(paint).observe(canvas);
@@ -59,10 +62,19 @@ export function createRigPreview(canvas) {
       if (mixer) {
         action.paused = false;
         mixer.setTime(seconds);
+        if (follow) {
+          // Keep the floor steady through jumps and rolls. Moving the camera
+          // and orbit target together preserves any manual orbit, pan or zoom.
+          follow.getWorldPosition(step).sub(lastRoot);
+          lastRoot.add(step);
+          step.y = 0;
+          controls.target.add(step);
+          camera.position.add(step);
+        }
       }
       paint();
     },
-    async load(url, clipIndex) {
+    async load(url, clipIndex, mannequin = false) {
       clear();
       const request = version;
       const gltf = await loader.loadAsync(url);
@@ -92,6 +104,7 @@ export function createRigPreview(canvas) {
         }
         action.reset().play();
         mixer.setTime(0);
+        if (mannequin) follow = model.getObjectByName('pelvis');
       }
       const center = bounds.getCenter(new THREE.Vector3());
       const size = bounds.getSize(new THREE.Vector3());
@@ -101,9 +114,17 @@ export function createRigPreview(canvas) {
         floor.visible = true;
       }
       const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
-      const distance = Math.max(size.y, size.x / Math.max(aspect, 0.2), 0.1) * 1.8 + size.z / 2;
+      const direction = new THREE.Vector3(0.08, 0.06, 1);
+      let distance = Math.max(size.y, size.x / Math.max(aspect, 0.2), 0.1) * 1.8 + size.z / 2;
+      if (follow) {
+        follow.getWorldPosition(lastRoot);
+        center.x = lastRoot.x;
+        center.z = lastRoot.z;
+        direction.set(0.78, 0.10, 0.62).normalize();
+        distance = Math.max(size.y, 1.9) * 2.1 / Math.min(1, Math.max(aspect, 0.3));
+      }
       controls.target.copy(center);
-      camera.position.copy(center).add(new THREE.Vector3(0.08 * distance, 0.06 * distance, distance));
+      camera.position.copy(center).addScaledVector(direction, distance);
       camera.near = Math.max(0.001, distance / 1000);
       camera.far = Math.max(50, distance * 30);
       controls.update();

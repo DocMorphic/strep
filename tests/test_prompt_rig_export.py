@@ -197,6 +197,16 @@ def test_stance_reduces_slip_on_skin_preserving_path_raised_leg_and_hold(tmp_pat
     np.testing.assert_array_equal(corrected.sample(1.), corrected.sample(float(np.float32(.95))))
 
 
+def test_standing_rig_can_settle_when_the_reference_feet_are_high(tmp_path):
+    character, profile = fixture(tmp_path, 'hero')
+    destination = tmp_path / 'stand.glb'
+    receipt = exporter.export_motion(character, read(profile), stance_motion([.97] * 10), destination)
+    assert receipt['floor']['maximum_lowering_m'] > .10 * receipt['leg_scale']
+    saved, _, sampler = inspect_export(destination, read(profile))
+    for t in (0., .2, .45):
+        assert saved.vertices(sampler.sample(t))[:, 1].min() == pytest.approx(.006, abs=.0001)
+
+
 def test_jump_keeps_scaled_clearance_between_two_foot_supports(tmp_path):
     character, profile_path = fixture(tmp_path, 'hero')
     profile = read(profile_path)

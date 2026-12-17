@@ -96,8 +96,17 @@ function firstInversion(reply) {
 try {
   await mkdir(output, {recursive: true});
   await page.goto(url);
+  const setup = await page.request.get(new URL('/api/character-motion', url).href);
+  const { mannequins: examples } = await setup.json();
+  if (examples?.male && examples?.female) {
+    await page.locator('#mannequins [data-body=male][aria-pressed=true]').waitFor();
+    await page.locator('#mannequins [data-body=female]').click();
+    await page.locator('#mannequins [data-body=female][aria-pressed=true]').waitFor();
+    assert.equal(await page.locator('#mappingPanel[open]').count(), 0);
+  }
   await page.locator('#file').setInputFiles(rig);
   await page.locator('#threeCanvas').waitFor({state: 'visible'});
+  assert.equal(await page.locator('#mannequins [aria-pressed=true]').count(), 0);
   await page.locator('#timedMode').check();
   await page.locator('#addPart').click();
   for (const [i, prompt] of prompts.entries()) await parts.locator('.part-prompt').nth(i).fill(prompt);

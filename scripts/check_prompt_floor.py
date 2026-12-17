@@ -104,10 +104,15 @@ def run_contact_stats(data, labels):
 
 
 def check(kaykit, cesium, godot, dense, feet=False, keep_keys=False):
-    rigs = {
-        'kaykit': (kaykit, read(ROOT / 'assets/characters/kaykit-skeleton-minion/rig-profile.json')),
-        'cesium': (cesium, read(ROOT / 'assets/characters/cesium-man/rig-profile-v2.json')),
-    }
+    if kaykit is None and cesium is None:
+        from prompt_mannequins import comparison_rigs
+        rigs = comparison_rigs()
+        feet = keep_keys = True
+    else:
+        rigs = {
+            'kaykit': (kaykit, read(ROOT / 'assets/characters/kaykit-skeleton-minion/rig-profile.json')),
+            'cesium': (cesium, read(ROOT / 'assets/characters/cesium-man/rig-profile-v2.json')),
+        }
     motion = generate(PLAN, 27)
     labels = source_contacts(motion)
     reports = ROOT / 'reports'
@@ -173,11 +178,13 @@ def check(kaykit, cesium, godot, dense, feet=False, keep_keys=False):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('kaykit', type=Path, help='Original KayKit Skeleton_Minion.glb')
-    parser.add_argument('cesium', type=Path, help='Original CesiumMan.glb')
+    parser.add_argument('kaykit', nargs='?', type=Path, help='Original KayKit Skeleton_Minion.glb')
+    parser.add_argument('cesium', nargs='?', type=Path, help='Original CesiumMan.glb')
     parser.add_argument('--godot', default='godot', help='Godot executable on PATH or an absolute path')
     parser.add_argument('--dense', action='store_true', help='Sample at 960 Hz instead of 120 Hz')
     parser.add_argument('--feet', action='store_true', help='Compare the floor fit against foot contact fitting')
     parser.add_argument('--keep-keys', action='store_true', help="Use Studio's Godot ZIP import settings")
     args = parser.parse_args()
+    if (args.kaykit is None) != (args.cesium is None):
+        parser.error('Supply both character files or omit both to use the gray mannequins.')
     print(json.dumps(check(args.kaykit, args.cesium, args.godot, args.dense, args.feet, args.keep_keys), indent=2))

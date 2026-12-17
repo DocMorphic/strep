@@ -217,7 +217,9 @@ def fit_feet(rig, mapping, mesh, world, rotations, motion, scale):
             parent_turn = turn
     # A flatter shoe can leave the entire body above the floor, especially
     # after standing up. Permit a small downward refit only around stance.
-    allowance = .10 * scale * gaussian_filter1d((support > 0).astype(float), .65)
+    # Human base meshes can need 13 cm in source units to settle after a
+    # roll. This is a limit, not a fixed translation. The skin sets the floor.
+    allowance = .15 * scale * gaussian_filter1d((support > 0).astype(float), .65)
     allowance[flight > 0] = 0.
     if len(world) > n:
         allowance = np.r_[allowance, allowance[-1]]
