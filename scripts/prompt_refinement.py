@@ -1,4 +1,4 @@
-"""Refine a SprongMotion prompt on an installed mannequin without replacing its footwork."""
+"""Refine a SprongMotion prompt on a gray mannequin with pose and foot constraints."""
 
 import re
 from pathlib import Path
@@ -39,6 +39,10 @@ def _intent(motion):
     seconds = len(motion['root_positions']) / motion['fps']
     if seconds < 1.8:
         return None
+    if 'crouch' in text:
+        from crouch_motion import crouch_intent
+
+        return crouch_intent(text, motion.get('segments', []))
     moving = re.search(
         r'\b(?:(?:walk|jump|turn|kick|roll|kneel)(?:s|ing)?|run(?:s|ning)?|'
         r'step(?:s|ping)?|sit(?:s|ting)?)\b',
@@ -213,13 +217,24 @@ def export_refined_motion(character_path, profile, motion, output_glb):
         for s in draft['segments']
     ]
     keys = _keys(plan)
+    constrained = None
+    if intent and intent[0] == 'crouch':
+        import crouch_motion
+
+        constrained = crouch_motion.guide(rig, mapping, mesh, world, intent[1], plan)
+        if constrained is not None:
+            world, controlled = constrained
     learned = generate_from_poses(rig, mapping, world[::2], keys)
     delta = _turns(rig, mapping, world, learned)
     pos = world[:, hips, :3, 3].copy()
     extra = {}
     treatment = 'Upper body refinement'
     stationary = np.linalg.norm(np.ptp(pos[:, [0, 2]], axis=0)) < 0.36
-    if intent and intent[0] == 'wave' and stationary and np.ptp(pos[:, 1]) < 0.20:
+    if constrained is not None:
+        extra = crouch_motion.finish(rig, mapping, mesh, world, controlled, delta)
+        delta = controlled
+        treatment = 'Crouch ' + intent[1]
+    elif intent and intent[0] == 'wave' and stationary and np.ptp(pos[:, 1]) < 0.20:
         from hand_gestures import wave
 
         _, side, broad, count = intent

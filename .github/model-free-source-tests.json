@@ -674,7 +674,9 @@
     "tests/test_planted_stance.py",
     "tests/test_prompt_refinement.py",
     "tests/test_squat_recovery.py",
-    "tests/test_squat_recovery_export.py"
+    "tests/test_squat_recovery_export.py",
+    "tests/test_crouch_motion.py",
+    "tests/test_crouch_export.py"
   ],
   "node_tests": [
     "tests/test_rig_contact_playback_editor.mjs",

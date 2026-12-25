@@ -32,12 +32,34 @@ The installer checks the source hashes, keeps the geometry and skin, and replace
 
 With [Kimodo installed](kimodo-mac.md), select a gray mannequin and keep its default mapping. Choose **Single prompt** or **Timed parts**, check **Refine with Kimodo** and generate. Leave the box unchecked for the usual 20 fps SprongMotion clip. Refined clips use 60 fps. The status shows which adjustments Strep applied.
 
-Strep uses the SprongMotion draft for the lower body and blends in Kimodo’s upper-body motion, reducing the blend near hand support. For some prompts Strep also adjusts individual joints. A standing wave gets an elbow lift, a delayed wrist turn and opening fingers. A boxing punch can get a closed fist, and a stationary bow or squat can get a planted stance. These adjustments depend on wording and the generated pose. Review the result for missed actions, sliding and intersections.
+Strep usually uses the SprongMotion draft for the lower body and blends in Kimodo’s upper-body motion, reducing the blend near hand support. For some prompts Strep also adjusts individual joints. A standing wave gets an elbow lift, a delayed wrist turn and opening fingers. A boxing punch can get a closed fist, and a stationary bow or squat can get a planted stance. These adjustments depend on wording and the generated pose. Review the result for missed actions, sliding and intersections.
 
 Try these three-second examples with **Seed** set to **7**.
 
 - **Single prompt** — “A person stands still and waves with their left hand.” Add “enthusiastically” after “waves” for a broader sweep. Use “once” or “twice” to specify the number of cycles. In the exported clips, the middle fingertip moved 31 cm side to side for the relaxed wave and 42 cm for the broad wave on the male mannequin. With “right hand” on the female mannequin the spans were 27 and 37 cm. These are world X ranges from 0.7 to 2.2 seconds, sampled at 60 Hz.
 - **Timed parts** — “Stand still upright with arms at sides.” (0.6 s), “Bend both knees and squat down low.” (1.2 s), “Stand back up straight.” (1.2 s). The fit adjusts knee bend and foot angle using the heel and forefoot skin. For a single squat-and-rise prompt that starts too low, Strep can retry with a standing lead-in. Explicit timed parts keep their schedule.
+
+### Crouch idle, walk and return
+
+Select **Refine with Kimodo** on either gray mannequin. For a three-second example, use seed 7 and try one of these prompts.
+
+- “A person stays still in a low crouch.”
+- “A person walks forward while crouching low.”
+- “A person walks slowly forward in a low crouch, looking straight ahead.”
+
+For **Timed parts**, try “Stand still upright.” (0.6 s), “Bend both knees and crouch down low.” (1.1 s) and “Stand back up straight.” (1.3 s). On the male mannequin the hips reached their lowest point at the requested 1.70 s, previously 1.45 s.
+
+The original walking draft leaned forward with raised hands. The upright contact check missed the foot plants, and the hunched poses guided Kimodo. Strep now sets the hip height from leg length, keeps the head facing forward and swings the arms opposite the legs before sending poses to Kimodo. For a walk, the draft supplies the lead foot and cadence. Strep shortens the stride, plants each foot and rolls it over the ball of the foot at push-off. The clip has root motion and needs a separate loop edit for continuous playback.
+
+On the male mannequin, the second prompt gave these medians across 181 samples of the exported GLB at 60 Hz. Head pitch uses the head joint’s forward direction relative to the reference pose. Wrist distance is the vertical gap between the head joint and the higher wrist.
+
+| Measurement | Before (86961d69) | Revised |
+| --- | ---: | ---: |
+| Head pitch down | 67.1° | 1.3° |
+| Pelvis above the floor | 75.8 cm | 52.9 cm |
+| Wrist below the head | 11.8 cm | 41.6 cm |
+
+These adjustments target unarmed crouches lasting at least 1.8 s. The status shows **Crouch idle**, **Crouch enter**, **Crouch return** or **Crouch walk** when applied. Requests such as aiming a rifle or walking backward use general refinement. A forward walk also needs at least 25 cm of forward travel and two clear passes of one foot past the other in the draft. The [export test](../tests/test_crouch_export.py) checks idle and forward walking on both gray mannequins. Other rigs, directions and seeds can give different results.
 
 ### Standing back up from a squat
 

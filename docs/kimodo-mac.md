@@ -46,10 +46,11 @@ To test both paths with the local models and mannequins, run this command in the
 ```sh
 STREP_TEST_KIMODO_MPS=1 python -m pytest -q tests/test_kimodo_refinement.py \
   tests/test_prompt_refinement.py tests/test_planted_stance.py \
-  tests/test_squat_recovery.py tests/test_squat_recovery_export.py
+  tests/test_squat_recovery.py tests/test_squat_recovery_export.py \
+  tests/test_crouch_motion.py tests/test_crouch_export.py
 ```
 
-The default tests exercise timing, guide validation, rotation limits, foot placement and worker failure handling without the models. The optional [squat check](uploaded-character-motion.md#standing-back-up-from-a-squat) replays each exported GLB to measure the hip, knee, arm and heel motion. See [measurements and remaining contact issues](uploaded-character-motion.md#refinement-on-apple-silicon) for the preset comparison at default timings.
+The default tests exercise timing, guide validation, rotation limits, foot placement and worker failure handling without the models. The optional [squat check](uploaded-character-motion.md#standing-back-up-from-a-squat) replays each exported GLB to measure the hip, knee, arm and heel motion. The [crouch checks](uploaded-character-motion.md#crouch-idle-walk-and-return) also measure head direction, hand clearance and foot plants on both mannequins. See [measurements and remaining contact issues](uploaded-character-motion.md#refinement-on-apple-silicon) for the preset comparison at default timings.
 
 ## What the worker checks
 

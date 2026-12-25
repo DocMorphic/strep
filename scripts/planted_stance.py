@@ -96,13 +96,19 @@ class _Leg:
         delta[self.side + 'Shin'] = _aim(self.yaw, self.lower, line - thigh)
         delta[self.side + 'Foot'] = delta[self.side + 'ToeBase'] = self.tilt
 
-    def settle(self, poses):
+    def settle(self, poses, *, roll=None, lift=None):
         # The shin influences some heel vertices. An ankle lock alone leaves
         # the heel raised at depth. Refit pitch and height from both patches.
         y = self.skin @ poses[:, :, 1, :].reshape(len(poses), -1).T
         heel, front = y[self.heel].min(0), y[self.front].min(0)
-        self.pitch += (front - heel) / self.span
-        self.rise += _CONTACT - front
+        if roll is None:
+            self.pitch += (front - heel) / self.span
+            self.rise += _CONTACT - front
+        else:
+            # Carry the planted heel correction through toe-off. A swinging
+            # shoe clears the floor with its lowest patch, including the heel.
+            self.pitch += (front - heel) / self.span * (roll == 0)
+            self.rise += _CONTACT + lift - np.minimum(front, heel)
 
 
 def _clearance_angle(arm, body, sign, lever):
