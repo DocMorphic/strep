@@ -77,6 +77,10 @@
             </div>
             <output id="runRollTotal" class="hint" aria-live="polite"></output>
           </div>
+          <div id="kimodoOption" hidden>
+            <label><input id="kimodoRefinement" type="checkbox" />Refine with NVIDIA Kimodo</label>
+            <span class="hint">Runs locally. Allow extra time for refinement.</span>
+          </div>
           <div id="singlePrompt">
             <label for="prompt">Describe the movement</label>
             <textarea id="prompt" maxlength="512" placeholder="The character raises a hand and waves twice." required></textarea>

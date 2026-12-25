@@ -67,6 +67,31 @@ def floor_metrics(speeds, gap, phase):
     )
 
 
+def momentum_metrics(world, ids, gap, direction):
+    """Estimate flight acceleration and backward motion from segment mass fractions."""
+    from motion_momentum import _mass_center
+
+    joints = {'Hips': ids['pelvis'], 'Neck1': ids['neck_01'], 'Head': ids['Head']}
+    for side, suffix in [('Left', '_l'), ('Right', '_r')]:
+        for role, bone in [('Leg', 'thigh'), ('Shin', 'calf'), ('Foot', 'foot'),
+                           ('ToeBase', 'ball'), ('Arm', 'upperarm'), ('ForeArm', 'lowerarm'),
+                           ('Hand', 'hand')]:
+            joints[side + role] = ids[bone + suffix]
+    center = _mass_center(world, joints)
+    forward = center[ROLL_END:] @ direction
+    recoil = np.maximum.accumulate(forward) - forward
+    # Fit one parabola per complete flight. Ignore truncated steps at either
+    # boundary and brief threshold crossings that yield an unstable fit.
+    air = gap[RUN] > NEAR_M
+    accelerations = []
+    for start, stop in np.flatnonzero(np.diff(np.r_[False, air, False])).reshape(-1, 2):
+        if start and stop < RUN_END and stop - start >= HZ // 15:
+            time = np.arange(stop - start) / HZ
+            accelerations.append(2 * np.polyfit(time, center[start:stop, 1], 2)[0])
+    return dict(rise_backtrack_m=float(recoil.max()), complete_flights=len(accelerations),
+                flight_vertical_accel_mean_mps2=float(np.mean(accelerations)) if accelerations else None)
+
+
 def measure(path):
     rig = RigAsset.load(path)
     animations = rig.document['animations']
@@ -141,7 +166,8 @@ def measure(path):
     )
     return dict(path=str(path), sha256=sha256(path), sample_hz=HZ, near_floor_m=NEAR_M,
                 sides=sides, min_gap_m=float(gap.min()), run=run, roll=roll,
-                rise=floor_metrics(speeds, gap, RISE))
+                rise=floor_metrics(speeds, gap, RISE),
+                momentum=momentum_metrics(world, ids, gap, direction))
 
 
 if __name__ == '__main__':

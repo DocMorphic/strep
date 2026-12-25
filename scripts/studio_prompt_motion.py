@@ -1,4 +1,4 @@
-"""Generate motion on the local CPU for Studio's uploaded-character editor."""
+"""Generate motion locally for Studio's uploaded-character editor."""
 import json
 import re
 from functools import partial
@@ -48,14 +48,23 @@ def _run_roll_preset(payload):
     from prompt_mannequins import available, profile
     from studio_characters import asset_folder
 
-    if (payload.get('kind') != 'rig' or payload['preset'] != 'run-roll-stand'
-            or set(payload) != {'kind', 'preset', 'asset_id', 'durations'}):
+    fields = {'kind', 'preset', 'asset_id', 'durations'}
+    if 'refine' in payload:
+        if payload['refine'] != 'kimodo':
+            raise ValueError('Unknown motion refinement.')
+        fields.add('refine')
+    if payload.get('kind') != 'rig' or payload['preset'] != 'run-roll-stand' or set(payload) != fields:
         raise ValueError('Invalid run, roll and stand preset request.')
     asset_id = payload['asset_id']
     body = next((name for name, digest in available().items() if digest == asset_id), None)
     if body is None:
         raise ValueError('Select an installed gray mannequin to use this preset.')
-    from athletic_motion import export_run_roll
+    if 'refine' in payload:
+        from kimodo_refinement import available as kimodo_available, export_refined_run_roll as export_run_roll
+        if not kimodo_available():
+            raise RuntimeError('NVIDIA Kimodo is unavailable. Uncheck refinement to use the fast preset.')
+    else:
+        from athletic_motion import export_run_roll
     character = asset_folder(asset_id) / 'character.glb'
     export = partial(export_run_roll, character, profile(body, asset_id), payload['durations'])
     with worker_lock():

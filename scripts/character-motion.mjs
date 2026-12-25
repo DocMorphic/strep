@@ -23,6 +23,7 @@ let asset,
   ticket = 0,
   running = false,
   installed = false,
+  kimodoAvailable = false,
   playing = false;
 let startTime = 0,
   viewFrame = -1,
@@ -58,6 +59,8 @@ function updateTiming() {
   $('runRollOption').hidden = !asset?.body;
   $('runRollMode').disabled = !asset?.body || running;
   $('runRollTiming').hidden = !preset;
+  $('kimodoOption').hidden = !preset || !kimodoAvailable;
+  $('kimodoRefinement').disabled = !preset || !kimodoAvailable || running;
   for (const input of presetDurations) input.disabled = !preset || running;
   if (preset) updatePresetTotal();
   $('singlePrompt').hidden = $('singleDuration').hidden = timed || preset;
@@ -137,6 +140,7 @@ function changeMode() {
 }
 $('singleMode').onchange = $('timedMode').onchange = $('runRollMode').onchange = changeMode;
 $('runRollTiming').oninput = updatePresetTotal;
+$('kimodoRefinement').onchange = controls;
 $('parts').oninput = (e) => {
   if (e.target.matches('.part-seconds')) updateTiming();
 };
@@ -153,6 +157,7 @@ function motionRequest() {
       kind: 'rig',
       preset: $('runRollMode').value,
       asset_id: asset.info.id,
+      ...(kimodoAvailable && $('kimodoRefinement').checked ? { refine: 'kimodo' } : {}),
       durations: presetDurations.map((input) => input.valueAsNumber)
     };
   }
@@ -196,11 +201,15 @@ function controls() {
   const preset = $('runRollMode').checked;
   $('generate').disabled = !asset || running || (preset ? !asset.body : !installed);
   $('mappingPanel').hidden = asset?.kind !== 'rig' || preset;
-  $('engine').textContent = preset
-    ? 'Procedural motion · Standard mannequin rig'
-    : installed
+  if (preset) {
+    $('engine').textContent = kimodoAvailable && $('kimodoRefinement').checked
+      ? 'Strep + NVIDIA Kimodo 1.2 · Local'
+      : 'Procedural motion · Standard mannequin rig';
+  } else {
+    $('engine').textContent = installed
       ? 'SprongMotion · Local CPU'
       : 'Install the local model with python3 scripts/sprong_motion.py setup';
+  }
   $('engineDot').classList.toggle('ready', preset || installed);
   $('file').disabled = running;
   $('godotZip').disabled = running;
@@ -514,7 +523,7 @@ $('generateForm').onsubmit = async (event) => {
   stop();
   controls();
   try {
-    status('Generating motion on your CPU…');
+    status(payload.refine ? 'Refining the preset with NVIDIA Kimodo…' : 'Generating motion on your CPU…');
     if (asset.kind === 'rig' && !payload.preset) {
       const mapping = {};
       for (const field of $('mapping').querySelectorAll('select'))
@@ -551,7 +560,9 @@ $('generateForm').onsubmit = async (event) => {
     if (asset.kind === 'rig') await loadRig(reply.url, reply.animation_index);
     drawFrame(0);
     const check = reply.floor ? ` Floor checked at ${reply.floor.sample_hz} Hz.` : '';
-    const source = payload.preset ? 'Procedural preset ·' : 'Generated';
+    const source = reply.backend === 'kimodo-soma-rp-v1.2-guided'
+      ? 'Strep + NVIDIA Kimodo 1.2 ·'
+      : payload.preset ? 'Procedural preset ·' : 'Generated';
     status(`${source} ${reply.frames} frames at ${reply.fps} fps.${check}`);
   } catch (e) {
     status(e.message, true);
@@ -655,6 +666,8 @@ $('stage').ondrop = (e) => {
 try {
   const result = await request('/api/character-motion');
   installed = result.installed;
+  kimodoAvailable = result.kimodo_refinement === true;
+  $('kimodoRefinement').checked = kimodoAvailable;
   for (const button of bodies) {
     const body = button.dataset.body;
     const id = result.mannequins?.[body];

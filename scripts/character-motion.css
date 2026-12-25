@@ -243,6 +243,20 @@ textarea {
   padding: 1px 5px;
   font-size: 11px;
 }
+#kimodoOption label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+#kimodoRefinement {
+  accent-color: var(--accent);
+  margin: 0;
+}
+#kimodoOption .hint {
+  display: block;
+  margin-left: 20px;
+}
 #singlePrompt textarea {
   display: block;
   margin-top: 5px;

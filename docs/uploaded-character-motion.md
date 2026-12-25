@@ -32,9 +32,27 @@ The installer checks the source hashes, keeps the geometry and skin, and replace
 
 Select either gray mannequin, choose **Run → roll → stand**, and select **Generate animation**. The preset runs straight ahead for 2 seconds, rolls forward for 1.5 seconds and rises from a squat over 1.5 seconds. Adjust any of the three durations in 0.1 s steps, up to 10 seconds total. The minimum durations are 0.6, 0.8 and 0.6 seconds respectively. Changing the run time adds or removes strides at the beginning, keeping the last step aligned with the roll.
 
-This is an optional procedural animation at 60 fps. It uses the two examples’ original skeleton mappings and runs without the SprongMotion model or a seed. Single prompt and Timed parts still use SprongMotion at 20 fps, including when you select a mannequin. The preset is calibrated only for the two example bodies.
+The preset exports 60 fps motion using the two examples’ original skeleton mappings. The fast version runs without a model. On Apple Silicon you can [install the optional Kimodo worker](kimodo-mac.md) to generate motion between key poses. **Refine with NVIDIA Kimodo** starts checked when installed. Uncheck it to compare the fast version at the same timing. Both versions are calibrated for the two gray mannequins. Single prompt and Timed parts still use SprongMotion at 20 fps, including when you select a mannequin.
 
-### What changed in the five-second example
+### Refinement on Apple Silicon
+
+At the default timing, Strep gives [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/) 18 full-body poses from the selected mannequin’s fast clip. The model generates the sequence at 30 Hz. Strep limits changes in joint angles near contacts and fits the result back to that mannequin at 60 Hz. The hands swing inward across the chest, one knee leads during the tuck and the heels land at different times. Strep checks hand clearance against the body, adjusts the limbs during ground contact and smooths the estimated center of mass through flight and landing.
+
+The following measurements compare the fast version at `f0b5a83f` with refinement on the two default five-second clips. Run `python scripts/measure_run_roll.py fast.glb refined.glb` on each pair to repeat the checks. The script samples the exported animation at 120 Hz and estimates the center of mass from weighted body segments. Backward travel is the greatest retreat from a previous forward position during the rise. Flight acceleration is the mean of quadratic fits to complete flights at least eight samples long with all skin above 3 cm.
+
+| Fast → refined | Male | Female |
+|---|---:|---:|
+| Vertical acceleration in flight (m/s²) | −12.89 → −9.98 | −12.66 → −10.98 |
+| Mean near-floor foot speed during the run (cm/s) | 4.14 → 3.98 | 5.85 → 4.25 |
+| Backward travel during the rise (cm) | 16.0 → 3.7 | 17.2 → 4.9 |
+| Mean near-floor foot speed during the rise (cm/s) | 1.33 → 0.63 | 1.26 → 0.42 |
+| Mean near-floor left hand speed in the roll (cm/s) | 17.5 → 22.4 | 13.8 → 18.8 |
+
+The left hand moves faster during its brief support interval. The wrists still release quickly around 2.63 seconds. In Godot 4.7.2 the dense [floor probe](../scripts/godot_prompt_floor_probe.gd) found zero samples below the floor in 4,801 samples per refined clip at 960 Hz. Minimum clearance was about 5.95 mm on both bodies. These checks cover one sequence on a flat floor. They cannot establish perceptual quality, contact forces or performance on other rigs.
+
+For visual reference we reviewed human runs and shoulder rolls from the [Carnegie Mellon Motion Capture Database](https://mocap.cs.cmu.edu/) using the [BVH conversion by Bruce Hahne](https://github.com/una-dinosauria/cmu-mocap/blob/09a07f54f3bbb58797325f009282d0b2048a2871/READMEFIRST.txt). The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. The local example generates its own motion without loading those recordings.
+
+### Fast preset compared with the timed prompt
 
 The controller drives opposing arm and knee swings, bends the toes during push-off and uses the skinned foot to estimate forward travel. On the final step the runner reaches for the floor, brings the knees in and rolls along the upper back. Two-joint inverse kinematics adjusts the ankles and wrists during support. The pelvis turns to stagger the feet for the rise. The exporter checks the whole mesh again between stored poses.
 

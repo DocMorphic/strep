@@ -129,11 +129,10 @@ def test_timed_image_response_exposes_native_schedule_and_refuses_mixed_modes(tm
     assert studio.handle_generation(handler(dict(payload, prompt='run then roll')))[0] == 400
 
 
-def test_preset_uses_installed_mannequin_without_model_or_saved_profile(tmp_path, monkeypatch):
-    import athletic_motion
+@pytest.fixture
+def preset_request(tmp_path, monkeypatch):
     import prompt_mannequins as examples
     import studio_characters as characters
-    from strep import read
 
     monkeypatch.setattr(action_worker_lock, 'ROOT', tmp_path)
     monkeypatch.setattr(studio, 'OUTPUTS', tmp_path / 'clips')
@@ -145,7 +144,18 @@ def test_preset_uses_installed_mannequin_without_model_or_saved_profile(tmp_path
     (folder / 'asset.json').write_text('{}')
     (folder / 'character.glb').write_bytes(b'character')
     examples.INDEX.write_text(json.dumps({'female': digest}))
-    payload = dict(kind='rig', preset='run-roll-stand', asset_id=digest, durations=[2.5, 1.5, 1.5])
+    return dict(kind='rig', preset='run-roll-stand', asset_id=digest, durations=[2.5, 1.5, 1.5])
+
+
+def test_preset_uses_installed_mannequin_without_model_or_saved_profile(preset_request, monkeypatch):
+    import athletic_motion
+    import prompt_mannequins as examples
+    from studio_characters import asset_folder
+    from strep import read
+
+    payload = preset_request
+    digest = payload['asset_id']
+    folder = asset_folder(digest)
     report = dict(frames=330, fps=60, backend=athletic_motion.BACKEND, animation_index=0,
                   segments=athletic_motion.timeline(payload['durations']),
                   floor=dict(sample_hz=240), fidelity=dict(passed=True))
@@ -169,4 +179,49 @@ def test_preset_uses_installed_mannequin_without_model_or_saved_profile(tmp_path
     for update in (dict(kind='image'), dict(seed=5), dict(prompt='run'), dict(segments=[]), dict(durations=[]),
                    dict(profile_id=digest), dict(asset_id='a' * 64), dict(preset='unknown')):
         assert studio.handle_generation(handler(dict(payload, **update)))[0] == 400
+    assert list(studio.OUTPUTS.iterdir()) == [clip.parent]
+
+
+def test_kimodo_is_advertised_and_used_only_for_explicit_preset_requests(preset_request, monkeypatch):
+    import action_studio_server
+    import athletic_motion
+    from strep import read
+
+    payload = dict(preset_request, refine='kimodo')
+    request = handler(None)
+    request.path = '/api/character-motion'
+    monkeypatch.setattr(sprong_motion, 'is_installed', lambda: False)
+    monkeypatch.setattr(athletic_motion, 'export_run_roll', lambda *args: pytest.fail('Silent fallback'))
+
+    def refine(character, profile, durations, output):
+        assert profile['character_sha256'] == payload['asset_id']
+        assert character.read_bytes() == b'character'
+        assert durations == payload['durations']
+        output.write_bytes(b'refined')
+        return dict(frames=330, fps=60, backend='kimodo-soma-rp-v1.2-guided', animation_index=0,
+                    segments=athletic_motion.timeline(durations), floor=dict(sample_hz=240))
+
+    engine = SimpleNamespace(available=lambda: False, export_refined_run_roll=refine)
+    monkeypatch.setitem(sys.modules, 'kimodo_refinement', engine)
+    assert action_studio_server.Handler.do_GET(request)[1]['kimodo_refinement'] is False
+    code, body = studio.handle_generation(handler(payload))
+    assert code == 503 and 'Kimodo' in body['error']
+    for mode in ('', None, True, 'other'):
+        assert studio.handle_generation(handler(dict(payload, refine=mode)))[0] == 400
+    assert studio.handle_generation(handler(dict(image_request(), refine='kimodo')))[0] == 400
+
+    engine.available = lambda: True
+    assert action_studio_server.Handler.do_GET(request) == (200, dict(
+        installed=False, mannequins={'female': payload['asset_id']}, kimodo_refinement=True))
+    code, body = studio.handle_generation(handler(payload))
+    assert code == 200 and body['backend'] == 'kimodo-soma-rp-v1.2-guided'
+    clip = studio.studio_file(body['url'])
+    assert clip.read_bytes() == b'refined'
+    assert read(clip.with_name('receipt.json'))['request'] == payload
+
+    def failed(*args):
+        raise RuntimeError('Refinement failed')
+
+    engine.export_refined_run_roll = failed
+    assert studio.handle_generation(handler(payload)) == (503, {'error': 'Refinement failed'})
     assert list(studio.OUTPUTS.iterdir()) == [clip.parent]

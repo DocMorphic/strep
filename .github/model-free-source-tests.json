@@ -667,7 +667,10 @@
     "tests/test_sprong_motion.py",
     "tests/test_studio_prompt_motion.py",
     "tests/test_segmented_motion.py",
-    "tests/test_athletic_motion.py"
+    "tests/test_athletic_motion.py",
+    "tests/test_motion_momentum.py",
+    "tests/test_athletic_clearance.py",
+    "tests/test_kimodo_refinement.py"
   ],
   "node_tests": [
     "tests/test_rig_contact_playback_editor.mjs",

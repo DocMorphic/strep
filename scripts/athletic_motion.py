@@ -286,7 +286,7 @@ def support_path(mesh, world, phase, stride, hips):
     return np.column_stack((np.zeros(count), lift, z))
 
 
-def plant(rig, mapping, mesh, world, delta, phase, stride, shift):
+def plant(rig, mapping, mesh, world, delta, phase, stride, shift, *, roll_contacts=False):
     """Fit the ankle and wrist paths without changing the heel or palm angle."""
     posed = world.copy()
     posed[:, :, :3, 3] += shift[:, None, :]
@@ -303,7 +303,16 @@ def plant(rig, mapping, mesh, world, delta, phase, stride, shift):
             _, skin = _shoe(rig, mesh, chain[-1])
             low, travel = _shoe_travel(skin, posed)
             goal = np.zeros_like(shift)
-            goal[:, [0, 2]] = _cap(_horizontal(travel, mask), 0.055)
+            limit = 0.055
+            if roll_contacts and roles[-1] == 'Foot':
+                # The last step extends into the dive and the leading heel
+                # touches down well before the squat. Follow the actual sole.
+                # The heel includes blended ankle vertices outside the shoe
+                # subtree, so allow more height while landing on the heel.
+                near = np.maximum(low[:-1], low[1:]) < np.where(mid > 0.69, 0.042, 0.029)
+                mask = mask | (near & (mid > 0) & ((mid < 0.212) | (mid > 0.69)))
+                limit = 0.095
+            goal[:, [0, 2]] = _cap(_horizontal(travel, mask), limit)
             if roles[-1] == 'Hand':
                 # Both palms take weight even with a leading shoulder.
                 weight = smooth((phase - 0.24) / 0.04) * (1 - smooth((phase - 0.36) / 0.04))
@@ -313,7 +322,7 @@ def plant(rig, mapping, mesh, world, delta, phase, stride, shift):
                 delta[name] = correction @ delta[name]
 
 
-def export_run_roll(character_path, profile, durations, output_glb):
+def export_run_roll(character_path, profile, durations, output_glb, *, refine=False):
     """Append a 60 Hz clip, checking target integrity and the full skinned floor."""
     plan = timeline(durations)
     output_glb = Path(output_glb)
@@ -327,6 +336,22 @@ def export_run_roll(character_path, profile, durations, output_glb):
     mesh = MeshFloor(rig, hips)
     if not np.allclose(mesh.response, 1.0) or rig.document['nodes'][hips].get('name') != 'pelvis':
         raise ValueError('Select a gray mannequin for the athletic preset.')
+    expected, tr, rot = _solve(rig, mapping, mesh, plan)
+    backend = BACKEND
+    if refine:
+        from kimodo_refinement import BACKEND as backend, generate
+
+        learned = generate(rig, mapping, plan, expected)
+        expected, tr, rot = _solve(rig, mapping, mesh, plan, learned)
+    motion = dict(prompt=' → '.join(LABELS), fps=FPS, segments=plan)
+    floor = dict(floor_y_m=0.0, margin_m=MARGIN, vertices=mesh.skin.shape[0])
+    result = publish_motion(rig, mapping, motion, output_glb, expected, tr, rot, mesh, floor)
+    return dict(result, backend=backend)
+
+
+def _solve(rig, mapping, mesh, plan, learned=None):
+    """Solve the guide and refined clip with identical contact and floor checks."""
+    hips = mapping['Hips']
     keys = np.arange(plan[-1]['end_frame'] + 1) / FPS
     shoulders = rig.reference[[mapping['LeftArm'], mapping['RightArm']], :3, 3]
     seconds = [part['seconds'] for part in plan]
@@ -335,7 +360,13 @@ def export_run_roll(character_path, profile, durations, output_glb):
     identity = sparse.eye(len(keys), format='csr')
     world = _worlds(rig, tr, rot, identity)
     shift = support_path(mesh, world, phase, stride, hips)
-    plant(rig, mapping, mesh, world, delta, phase, stride, shift)
+    if learned is not None:
+        from kimodo_refinement import apply_motion, settle
+
+        world, shift = apply_motion(rig, mapping, mesh, delta, phase, stride, shift, learned)
+    plant(rig, mapping, mesh, world, delta, phase, stride, shift, roll_contacts=learned is not None)
+    if learned is not None:
+        settle(delta, phase)
     tr, rot = tracks(rig, mapping, delta, phase)
     # Refit just the hand-to-shoulder transition. Once the wrists lift,
     # their original path can no longer determine the floor height.
@@ -343,6 +374,13 @@ def export_run_roll(character_path, profile, durations, output_glb):
     _, support = mesh.measure(world)
     handoff = smooth((phase - 0.36) / 0.025) * (1 - smooth((phase - 0.435) / 0.035))
     shift[:, 1] = (1 - handoff) * shift[:, 1] + handoff * (gaussian_filter1d(support, 1.7) + 0.017)
+    if learned is not None:
+        from motion_momentum import momentum_delta
+
+        shift[:, 1] = np.maximum(shift[:, 1], support)
+        placed = world.copy()
+        placed[:, :, :3, 3] += shift[:, None, :]
+        shift += momentum_delta(placed, mapping, seconds)
     basis = rig.reference[rig.parents[hips], :3, :3]
     tr[hips] += shift @ np.linalg.inv(basis).T
     # Rotational interpolation can bring a point below both bracketing
@@ -354,7 +392,4 @@ def export_run_roll(character_path, profile, durations, output_glb):
     deficit = maximum_filter1d(extra, 2 * steps - 1)[::steps].clip(0)
     tr[hips] += deficit[:, None] * np.linalg.solve(basis, [0.0, 1.0, 0.0])
     expected = _worlds(rig, tr, rot, identity)
-    motion = dict(prompt=' → '.join(LABELS), fps=FPS, segments=plan)
-    floor = dict(floor_y_m=0.0, margin_m=MARGIN, vertices=mesh.skin.shape[0])
-    result = publish_motion(rig, mapping, motion, output_glb, expected, tr, rot, mesh, floor)
-    return dict(result, backend=BACKEND)
+    return expected, tr, rot
