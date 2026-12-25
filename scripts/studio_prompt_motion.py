@@ -1,6 +1,7 @@
 """Generate motion on the local CPU for Studio's uploaded-character editor."""
 import json
 import re
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -29,13 +30,48 @@ def studio_file(path):
     return None
 
 
+def _publish_clip(payload, export, **source):
+    OUTPUTS.mkdir(parents=True, exist_ok=True)
+    clip_id = uuid4().hex
+    with TemporaryDirectory(dir=OUTPUTS) as tmp:
+        staging = Path(tmp) / 'clip'
+        staging.mkdir()
+        report = export(staging / 'character.glb')
+        save(staging / 'receipt.json', dict(request=payload, export=report, **source))
+        staging.rename(OUTPUTS / clip_id)
+    return report, f'/files/prompt-character-clips/{clip_id}/character.glb'
+
+
+def _run_roll_preset(payload):
+    """Use only the calibrated mannequin mapping, without changing the artist's saved profile."""
+    from action_worker_lock import worker_lock
+    from prompt_mannequins import available, profile
+    from studio_characters import asset_folder
+
+    if (payload.get('kind') != 'rig' or payload['preset'] != 'run-roll-stand'
+            or set(payload) != {'kind', 'preset', 'asset_id', 'durations'}):
+        raise ValueError('Invalid run, roll and stand preset request.')
+    asset_id = payload['asset_id']
+    body = next((name for name, digest in available().items() if digest == asset_id), None)
+    if body is None:
+        raise ValueError('Select an installed gray mannequin to use this preset.')
+    from athletic_motion import export_run_roll
+    character = asset_folder(asset_id) / 'character.glb'
+    export = partial(export_run_roll, character, profile(body, asset_id), payload['durations'])
+    with worker_lock():
+        report, url = _publish_clip(payload, export)
+    fields = ('fps', 'frames', 'backend', 'segments', 'animation_index', 'floor')
+    return {'url': url, **{key: report[key] for key in fields}}
+
+
 def generate_character_motion(payload):
     from action_worker_lock import worker_lock
-    from sprong_motion import generate
     from studio_characters import asset_folder, profile_path
 
     if not isinstance(payload, dict) or payload.get('kind') not in ('image', 'rig'):
         raise ValueError('Choose a PNG character or a mapped GLB rig.')
+    if 'preset' in payload:
+        return _run_roll_preset(payload)
     rig = payload['kind'] == 'rig'
     timed = 'segments' in payload
     fields = {'kind', 'seed'}
@@ -53,6 +89,7 @@ def generate_character_motion(payload):
             from segmented_motion import generate as generate_segments
             motion = generate_segments(payload['segments'], payload['seed'])
         else:
+            from sprong_motion import generate
             motion = generate(payload['prompt'], payload['seconds'], payload['seed'])
         response = dict(fps=motion['fps'], frames=len(motion['root_positions']),
                         backend=motion['backend'], seed=motion['seed'])
@@ -62,18 +99,10 @@ def generate_character_motion(payload):
             return dict(response, joint_names=motion['joint_names'],
                         joint_positions=motion['joint_positions'].tolist())
         from prompt_rig_export import export_motion
-        OUTPUTS.mkdir(parents=True, exist_ok=True)
-        clip_id = uuid4().hex
-        with TemporaryDirectory(dir=OUTPUTS) as tmp:
-            staging = Path(tmp) / 'clip'
-            staging.mkdir()
-            report = export_motion(character, profile, motion, staging / 'character.glb')
-            save(staging / 'receipt.json', dict(request=payload, export=report,
-                 model_sha256=motion['model_sha256'], runtime_revision=motion['runtime_revision'],
-                 binary_sha256=motion['binary_sha256']))
-            staging.rename(OUTPUTS / clip_id)
-        return dict(response, animation_index=report['animation_index'], floor=report['floor'],
-                    url=f'/files/prompt-character-clips/{clip_id}/character.glb')
+        report, url = _publish_clip(payload, partial(export_motion, character, profile, motion),
+                                    model_sha256=motion['model_sha256'], runtime_revision=motion['runtime_revision'],
+                                    binary_sha256=motion['binary_sha256'])
+        return dict(response, animation_index=report['animation_index'], floor=report['floor'], url=url)
 
 
 def handle_generation(handler):

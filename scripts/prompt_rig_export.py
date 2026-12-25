@@ -1,4 +1,4 @@
-"""Append one SprongMotion clip to a mapped GLB and verify every stored pose."""
+"""Append a motion clip to a mapped GLB and verify every stored pose."""
 import copy
 import os
 from pathlib import Path
@@ -98,7 +98,6 @@ def export_motion(character_path, profile_dict, motion, output_glb, *, ground=Tr
     rig = RigAsset.load(character_path)
     mapping, offset = resolve_profile(rig, profile_dict)
     skeleton, source, discrepancy = _source_pose(motion)
-    frames = len(source['root_positions'])
     timed = 'segments' in motion
     if timed:
         # A sampled frame owns one playback interval. glTF ends at the last
@@ -106,9 +105,22 @@ def export_motion(character_path, profile_dict, motion, output_glb, *, ground=Tr
         source = {key: np.concatenate((values, values[-1:])) for key, values in source.items()}
     expected, translations, rotations, scale, _ = transfer(
         rig, source, skeleton, mapping, offset, profile_dict.get('axis_alignment_xyzw'))
+    mesh = floor = None
     if ground:
         expected, translations, rotations, mesh, floor = fit_floor(
             rig, mapping, translations, rotations, motion, scale, plant_feet=plant_feet)
+    report = publish_motion(rig, mapping, motion, output_glb, expected, translations, rotations,
+                            mesh, floor)
+    report['leg_scale'] = scale
+    report['fidelity'].update(source_fk_mean_joint_error_m=float(discrepancy.mean()),
+                              source_fk_maximum_joint_error_m=float(discrepancy.max()))
+    return report
+
+
+def publish_motion(rig, mapping, motion, output_glb, expected, translations, rotations, mesh, floor):
+    """Serialize and check target-space keys before publishing a new clip."""
+    timed = 'segments' in motion
+    frames = len(expected) - int(timed)
     times = np.arange(len(expected), dtype=np.float32) / motion['fps']
     document, binary = _append_tracks(rig, motion['prompt'], times, translations, rotations)
     index = len(document['animations']) - 1
@@ -129,16 +141,14 @@ def export_motion(character_path, profile_dict, motion, output_glb, *, ground=Tr
                     for t, pose in zip(times, expected))
         if not np.isfinite(error) or error > KEY_MATRIX_LIMIT:
             raise ValueError('Serialized target poses differ from the transfer')
-        if ground:
-            floor.update(verify_floor(mesh, decoded, sampler, times))
+        if mesh is not None:
+            floor.update(verify_floor(mesh, decoded, sampler, times, fps=motion['fps']))
         # Publish only a fully checked file; never overwrite another writer or the input.
         os.link(candidate, output_glb)
     report = dict(animation_index=index, frames=frames, fps=motion['fps'], last_key_time_s=float(times[-1]),
-                leg_scale=scale, fidelity=dict(passed=True, original_target_payload_preserved=True,
-                samples=len(times), maximum_key_matrix_component_error=error, key_matrix_limit=KEY_MATRIX_LIMIT,
-                source_fk_mean_joint_error_m=float(discrepancy.mean()),
-                source_fk_maximum_joint_error_m=float(discrepancy.max())))
-    if ground:
+                  fidelity=dict(passed=True, original_target_payload_preserved=True, samples=len(times),
+                                maximum_key_matrix_component_error=error, key_matrix_limit=KEY_MATRIX_LIMIT))
+    if mesh is not None:
         report['floor'] = floor
     if timed:
         report['segments'] = motion['segments']

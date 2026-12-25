@@ -2,14 +2,28 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
+function groundGrid() {
+  // Long grid lines that cross the camera can disappear on WebGL drivers.
+  // Keep the grid fixed in world space and draw each cell edge separately.
+  const points = [];
+  for (let a = -6; a <= 6; a += 0.5) {
+    for (let b = -6; b < 6; b += 0.5) {
+      points.push(a, 0, b, a, 0, b + 0.5, b, 0, a, b + 0.5, 0, a);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  const material = new THREE.LineBasicMaterial({
+    color: 0x7dafa4, transparent: true, opacity: 0.4, depthWrite: false
+  });
+  return new THREE.LineSegments(geometry, material);
+}
+
 export function createRigPreview(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   const scene = new THREE.Scene();
-  const floor = new THREE.GridHelper(12, 24, 0x9bd5c3, 0x7dafa4);
-  floor.material.transparent = true;
-  floor.material.opacity = 0.4;
-  floor.material.depthWrite = false;
+  const floor = groundGrid();
   floor.visible = false;
   scene.add(floor);
   scene.add(new THREE.HemisphereLight(0xfffcf4, 0x879995, 2));
@@ -117,6 +131,11 @@ export function createRigPreview(canvas) {
       const direction = new THREE.Vector3(0.08, 0.06, 1);
       let distance = Math.max(size.y, size.x / Math.max(aspect, 0.2), 0.1) * 1.8 + size.z / 2;
       if (follow) {
+        // The pelvis travels inside a stationary mesh node. Its cached bounds
+        // can leave the camera long before the skinned vertices do.
+        model.traverse((node) => {
+          if (node.isSkinnedMesh) node.frustumCulled = false;
+        });
         follow.getWorldPosition(lastRoot);
         center.x = lastRoot.x;
         center.z = lastRoot.z;

@@ -127,3 +127,46 @@ def test_timed_image_response_exposes_native_schedule_and_refuses_mixed_modes(tm
     assert code == 200 and body['segments'] == plan and body['frames'] == 60
     assert studio.handle_generation(handler(dict(payload, seconds=3)))[0] == 400
     assert studio.handle_generation(handler(dict(payload, prompt='run then roll')))[0] == 400
+
+
+def test_preset_uses_installed_mannequin_without_model_or_saved_profile(tmp_path, monkeypatch):
+    import athletic_motion
+    import prompt_mannequins as examples
+    import studio_characters as characters
+    from strep import read
+
+    monkeypatch.setattr(action_worker_lock, 'ROOT', tmp_path)
+    monkeypatch.setattr(studio, 'OUTPUTS', tmp_path / 'clips')
+    monkeypatch.setattr(characters, 'ASSETS', tmp_path / 'assets')
+    monkeypatch.setattr(examples, 'INDEX', tmp_path / 'examples.json')
+    digest = 'b' * 64
+    folder = characters.ASSETS / digest
+    folder.mkdir(parents=True)
+    (folder / 'asset.json').write_text('{}')
+    (folder / 'character.glb').write_bytes(b'character')
+    examples.INDEX.write_text(json.dumps({'female': digest}))
+    payload = dict(kind='rig', preset='run-roll-stand', asset_id=digest, durations=[2.5, 1.5, 1.5])
+    report = dict(frames=330, fps=60, backend=athletic_motion.BACKEND, animation_index=0,
+                  segments=athletic_motion.timeline(payload['durations']),
+                  floor=dict(sample_hz=240), fidelity=dict(passed=True))
+
+    def export(character, profile, durations, output):
+        assert character == folder / 'character.glb'
+        assert profile == examples.profile('female', digest)
+        output.write_bytes(b'animated')
+        assert athletic_motion.timeline(durations) == report['segments']
+        return report
+
+    monkeypatch.setattr(athletic_motion, 'export_run_roll', export)
+    with action_worker_lock.worker_lock():
+        assert studio.handle_generation(handler(payload))[0] == 409
+    code, body = studio.handle_generation(handler(payload))
+    assert code == 200
+    clip = studio.studio_file(body.pop('url'))
+    assert body == {key: value for key, value in report.items() if key != 'fidelity'}
+    assert clip.read_bytes() == b'animated'
+    assert read(clip.with_name('receipt.json')) == dict(request=payload, export=report)
+    for update in (dict(kind='image'), dict(seed=5), dict(prompt='run'), dict(segments=[]), dict(durations=[]),
+                   dict(profile_id=digest), dict(asset_id='a' * 64), dict(preset='unknown')):
+        assert studio.handle_generation(handler(dict(payload, **update)))[0] == 400
+    assert list(studio.OUTPUTS.iterdir()) == [clip.parent]

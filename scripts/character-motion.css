@@ -207,7 +207,8 @@ textarea {
 }
 .timing-mode {
   display: flex;
-  gap: 18px;
+  flex-wrap: wrap;
+  gap: 8px 18px;
   border: 0;
   padding: 0;
   margin: 0;
@@ -231,6 +232,16 @@ textarea {
 }
 .timing-mode label:has(:checked) {
   color: var(--accent);
+}
+#runRollOption {
+  flex-basis: 100%;
+}
+#runRollOption span {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  margin-left: 4px;
+  padding: 1px 5px;
+  font-size: 11px;
 }
 #singlePrompt textarea {
   display: block;
@@ -308,7 +319,8 @@ textarea {
   justify-content: space-between;
   margin-top: 9px;
 }
-#timingTotal.error {
+#timingTotal.error,
+#runRollTotal.error {
   color: #ffc6a9;
 }
 .pair {
@@ -317,6 +329,7 @@ textarea {
 }
 .pair label {
   flex: 1;
+  min-width: 0;
 }
 .pair input {
   display: block;

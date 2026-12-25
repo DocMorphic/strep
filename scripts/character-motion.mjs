@@ -29,6 +29,8 @@ let startTime = 0,
   animationRequest;
 const urls = new Set();
 const bodies = [...document.querySelectorAll('#mannequins button')];
+const presetDurations = [...document.querySelectorAll('#runRollTiming input')];
+let lastPromptMode = $('singleMode');
 const partRows = () => [...$('parts').children];
 const standingPrompt = 'Rise from the floor to stand upright and stay standing.';
 const motionFps = 20;
@@ -39,12 +41,31 @@ function partFrames(seconds) {
   return tenths * (motionFps / 10);
 }
 
+function updatePresetTotal() {
+  const total = presetDurations.reduce((sum, input) => sum + Math.round(input.valueAsNumber * 10), 0);
+  const last = presetDurations.at(-1);
+  last.setCustomValidity('');
+  const valid = presetDurations.every((input) => input.validity.valid);
+  if (valid && total > 100) last.setCustomValidity('Shorten the preset to 10 seconds total or less.');
+  $('runRollTotal').classList.toggle('error', !valid || total > 100);
+  $('runRollTotal').textContent = valid
+    ? total / 10 + ' s total · 10 s maximum'
+    : 'Use 0.1 s steps. Allow at least 0.6 s to run, 0.8 s to roll and 0.6 s to stand.';
+}
 function updateTiming() {
   const timed = $('timedMode').checked;
-  $('singlePrompt').hidden = $('singleDuration').hidden = timed;
+  const preset = $('runRollMode').checked;
+  $('runRollOption').hidden = !asset?.body;
+  $('runRollMode').disabled = !asset?.body || running;
+  $('runRollTiming').hidden = !preset;
+  for (const input of presetDurations) input.disabled = !preset || running;
+  if (preset) updatePresetTotal();
+  $('singlePrompt').hidden = $('singleDuration').hidden = timed || preset;
   $('timedPrompt').hidden = !timed;
-  $('prompt').disabled = $('seconds').disabled = timed || running;
-  $('seed').disabled = $('singleMode').disabled = $('timedMode').disabled = running;
+  $('promptOptions').hidden = preset;
+  $('prompt').disabled = $('seconds').disabled = timed || preset || running;
+  $('seed').disabled = preset || running;
+  $('singleMode').disabled = $('timedMode').disabled = running;
   const rows = partRows();
   let end = 0;
   for (const [i, row] of rows.entries()) {
@@ -106,14 +127,16 @@ function addPart(prompt, seconds, placeholder = 'Describe the movement') {
   return action;
 }
 function changeMode() {
+  if (!$('runRollMode').checked) lastPromptMode = $('timedMode').checked ? $('timedMode') : $('singleMode');
   if ($('timedMode').checked && !partRows().length) {
     const prompt = $('prompt').value;
     addPart(prompt, prompt.trim() ? $('seconds').value : 2, 'Run forward');
     addPart('', 1, 'Roll forward');
   }
-  updateTiming();
+  controls();
 }
-$('singleMode').onchange = $('timedMode').onchange = changeMode;
+$('singleMode').onchange = $('timedMode').onchange = $('runRollMode').onchange = changeMode;
+$('runRollTiming').oninput = updatePresetTotal;
 $('parts').oninput = (e) => {
   if (e.target.matches('.part-seconds')) updateTiming();
 };
@@ -122,9 +145,17 @@ $('addPart').onclick = () => {
   updateTiming();
   action.focus();
 };
-changeMode();
+updateTiming();
 
 function motionRequest() {
+  if ($('runRollMode').checked) {
+    return {
+      kind: 'rig',
+      preset: $('runRollMode').value,
+      asset_id: asset.info.id,
+      durations: presetDurations.map((input) => input.valueAsNumber)
+    };
+  }
   const base = { kind: asset.kind, seed: Number($('seed').value) };
   const validPrompt = (prompt) => prompt && new TextEncoder().encode(prompt).length <= 512;
   if (!$('timedMode').checked) {
@@ -162,7 +193,15 @@ const post = (path, body) =>
     body: JSON.stringify(body)
   });
 function controls() {
-  $('generate').disabled = !installed || !asset || running;
+  const preset = $('runRollMode').checked;
+  $('generate').disabled = !asset || running || (preset ? !asset.body : !installed);
+  $('mappingPanel').hidden = asset?.kind !== 'rig' || preset;
+  $('engine').textContent = preset
+    ? 'Procedural motion · Standard mannequin rig'
+    : installed
+      ? 'SprongMotion · Local CPU'
+      : 'Install the local model with python3 scripts/sprong_motion.py setup';
+  $('engineDot').classList.toggle('ready', preset || installed);
   $('file').disabled = running;
   $('godotZip').disabled = running;
   for (const button of bodies) {
@@ -324,6 +363,7 @@ async function loadRig(url, index) {
 }
 async function loadFile(file, example = null) {
   if ((!file && !example) || running) return;
+  if (!example && $('runRollMode').checked) lastPromptMode.checked = true;
   const id = ++ticket;
   resetClip();
   preview?.clear();
@@ -371,10 +411,9 @@ async function loadFile(file, example = null) {
       drawPins();
       status('Check the joint positions, then describe a movement.');
     } else {
-      $('mappingPanel').hidden = false;
       mappingPanel(asset.info);
       showStage('threeCanvas');
-      status(example ? 'Describe a movement or set a duration for each part.' : 'Check the bone mapping, then describe a movement.');
+      status(example ? 'Choose a motion and set the timing.' : 'Check the bone mapping, then describe a movement.');
       await loadRig(asset.info.glb_url);
     }
   } catch (e) {
@@ -462,7 +501,7 @@ $('editPins').onclick = () => {
 };
 $('generateForm').onsubmit = async (event) => {
   event.preventDefault();
-  if (running || !asset || !installed) return;
+  if ($('generate').disabled) return;
   let payload;
   try {
     payload = motionRequest();
@@ -476,7 +515,7 @@ $('generateForm').onsubmit = async (event) => {
   controls();
   try {
     status('Generating motion on your CPU…');
-    if (asset.kind === 'rig') {
+    if (asset.kind === 'rig' && !payload.preset) {
       const mapping = {};
       for (const field of $('mapping').querySelectorAll('select'))
         if (field.value !== '') mapping[field.dataset.role] = Number(field.value);
@@ -512,7 +551,8 @@ $('generateForm').onsubmit = async (event) => {
     if (asset.kind === 'rig') await loadRig(reply.url, reply.animation_index);
     drawFrame(0);
     const check = reply.floor ? ` Floor checked at ${reply.floor.sample_hz} Hz.` : '';
-    status(`Generated ${reply.frames} frames at ${reply.fps} fps.${check}`);
+    const source = payload.preset ? 'Procedural preset ·' : 'Generated';
+    status(`${source} ${reply.frames} frames at ${reply.fps} fps.${check}`);
   } catch (e) {
     status(e.message, true);
   } finally {
@@ -540,13 +580,14 @@ $('godotZip').onclick = async () => {
     const [{ zipSync }, glb, settings] = await Promise.all([
       import('three/addons/libs/fflate.module.js'), bytes(clip.url), bytes('/godot_prompt_animation.cfg')
     ]);
-    const zip = zipSync({ [name]: glb, [name + '.import']: settings }, { level: 0 });
+    const sidecar = new TextDecoder().decode(settings).replace(/^animation\/fps=\d+/m, 'animation/fps=' + clip.fps);
+    const zip = zipSync({ [name]: glb, [name + '.import']: new TextEncoder().encode(sidecar) }, { level: 0 });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob([zip], { type: 'application/zip' }));
     link.download = stem + '-godot.zip';
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-    status('Extract both files into a fresh folder in your Godot project before importing. The settings keep the 20 fps animation keys.');
+    status(`Extract both files into a fresh folder in your Godot project before importing. The settings keep the ${clip.fps} fps animation keys.`);
   } catch (e) {
     status(e.message, true);
   } finally {
@@ -614,10 +655,6 @@ $('stage').ondrop = (e) => {
 try {
   const result = await request('/api/character-motion');
   installed = result.installed;
-  $('engine').textContent = installed
-    ? 'SprongMotion · Local CPU'
-    : 'Install the local model with python3 scripts/sprong_motion.py setup';
-  $('engineDot').classList.toggle('ready', installed);
   for (const button of bodies) {
     const body = button.dataset.body;
     const id = result.mannequins?.[body];

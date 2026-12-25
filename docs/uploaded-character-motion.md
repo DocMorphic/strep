@@ -28,6 +28,30 @@ The examples use the [Quaternius Universal Base Characters Standard pack](https:
 
 The installer checks the source hashes, keeps the geometry and skin, and replaces textures and vertex colors with a single gray material. It stores the two GLBs in the local character library. The downloaded GLB and Godot ZIP use the same material. Uploads keep their own materials, and Studio still supports file uploads without the examples.
 
+## Run → roll → stand
+
+Select either gray mannequin, choose **Run → roll → stand**, and select **Generate animation**. The preset runs straight ahead for 2 seconds, rolls forward for 1.5 seconds and rises from a squat over 1.5 seconds. Adjust any of the three durations in 0.1 s steps, up to 10 seconds total. The minimum durations are 0.6, 0.8 and 0.6 seconds respectively. Changing the run time adds or removes strides at the beginning, keeping the last step aligned with the roll.
+
+This is an optional procedural animation at 60 fps. It uses the two examples’ original skeleton mappings and runs without the SprongMotion model or a seed. Single prompt and Timed parts still use SprongMotion at 20 fps, including when you select a mannequin. The preset is calibrated only for the two example bodies.
+
+### What changed in the five-second example
+
+The controller drives opposing arm and knee swings, bends the toes during push-off and uses the skinned foot to estimate forward travel. On the final step the runner reaches for the floor, brings the knees in and rolls along the upper back. Two-joint inverse kinematics adjusts the ankles and wrists during support. The pelvis turns to stagger the feet for the rise. The exporter checks the whole mesh again between stored poses.
+
+These measurements compare the original seed 27 example below, with foot fitting enabled, to the preset on the same gray bodies. Run `python scripts/measure_run_roll.py old.glb new.glb` on the five-second exports to repeat the 120 Hz comparisons. The script measures the last animation on each character. Near-floor means within 3 cm of the Y = 0 plane. Horizontal speed tracks the same skin vertex across each interval. These are geometric measurements, not contact forces or ratings of realism.
+
+| Measure | Male, original → preset | Female, original → preset |
+| --- | ---: | ---: |
+| Mean near-floor foot speed during the run | 29.3 → 4.1 cm/s | 23.3 → 5.8 cm/s |
+| Mean distance from the farther knee to the chest while inverted | 70.6 → 37.6 cm | 70.8 → 36.6 cm |
+| Time with back near the floor during the roll | 0.058 → 0.383 s | 0.067 → 0.350 s |
+| Largest whole-body gap during the rise | 10.1 → 0.84 cm | 11.1 → 0.83 cm |
+| 95th percentile near-floor foot speed during the rise | 2.8 → 6.7 cm/s | 2.5 → 6.8 cm/s |
+
+The run has more vertical clearance in flight, and the feet still shift slightly as the character stands. In a separate Godot 4.7.2 import, the [floor probe](../scripts/godot_prompt_floor_probe.gd) with `--dense --require-clear` found no penetration across 4,801 samples per preset clip at 960 Hz. The smallest clearances were 5.93 and 5.94 mm. During the transition from hands to back the whole mesh briefly cleared the ground by up to 4.5 and 3.8 cm. These measurements cover the default timings on a flat floor.
+
+To render a matched review, import each Godot ZIP in a fresh project alongside [the review script](../scripts/godot_motion_review.gd). From the project root run `godot --resolution 1920x1080 --script res://godot_motion_review.gd -- --compare --frames frames old.glb new.glb` with the actual filenames and a new output folder. The script captures PNGs at 60 fps. Each side follows its own direction of travel.
+
 ## Timing individual movements
 
 Choose **Timed parts** in the editor and give each part a movement and a duration. To replay the [gray mannequin comparison](prompt-foot-contact.md#gray-human-mannequins), enter the following and set **Seed** to **27**.
@@ -50,9 +74,9 @@ Studio fits the new motion to a flat floor at world Y = 0. The grid in the previ
 
 ### Import into Godot
 
-Choose **Download Godot ZIP**. Extract the GLB and its matching `.glb.import` file together into a fresh folder in your project before Godot scans it. The ZIP uses the same GLB as **Download animated GLB**. It tells Godot to keep the generated 20 fps keys and turn off animation optimization. Default key reduction can make a foot dip below the floor again.
+Choose **Download Godot ZIP**. Extract the GLB and its matching `.glb.import` file together into a fresh folder in your project before Godot scans it. The ZIP uses the same GLB as **Download animated GLB**. It tells Godot to keep the clip’s original frame rate and turn off animation optimization. Default key reduction can make a foot dip below the floor again.
 
-If you already imported the GLB, keep your existing import file. In the Import dock, set **Animation → FPS** to **20**, then under **Advanced → AnimationPlayer → Optimizer** turn **Enabled** off and reimport. These options apply to all animations in that GLB, so check existing clips that use a different frame rate. [Godot playback measurements](prompt-foot-contact.md#keeping-the-animation-keys-in-godot)
+If you already imported the GLB, keep your existing import file. In the Import dock, set **Animation → FPS** to **60** for the procedural preset or **20** for prompt clips, then under **Advanced → AnimationPlayer → Optimizer** turn **Enabled** off and reimport. These options apply to all animations in that GLB, so check existing clips that use a different frame rate. [Godot playback measurements](prompt-foot-contact.md#keeping-the-animation-keys-in-godot)
 
 ## 2D characters
 

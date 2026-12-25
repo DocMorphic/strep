@@ -61,10 +61,22 @@
         </div>
         <form id="generateForm">
           <fieldset class="timing-mode">
-            <legend>Prompt timing</legend>
+            <legend>Motion</legend>
             <label><input id="singleMode" type="radio" name="timing" value="single" checked />Single prompt</label>
             <label><input id="timedMode" type="radio" name="timing" value="parts" />Timed parts</label>
+            <label id="runRollOption" hidden>
+              <input id="runRollMode" type="radio" name="timing" value="run-roll-stand" />Run → roll → stand
+              <span>Preset</span>
+            </label>
           </fieldset>
+          <div id="runRollTiming" hidden>
+            <div class="pair">
+              <label>Run (s)<input type="number" value="2" min="0.6" max="8.6" step=".1" required /></label>
+              <label>Roll (s)<input type="number" value="1.5" min="0.8" max="8.8" step=".1" required /></label>
+              <label>Stand (s)<input type="number" value="1.5" min="0.6" max="8.6" step=".1" required /></label>
+            </div>
+            <output id="runRollTotal" class="hint" aria-live="polite"></output>
+          </div>
           <div id="singlePrompt">
             <label for="prompt">Describe the movement</label>
             <textarea id="prompt" maxlength="512" placeholder="The character raises a hand and waves twice." required></textarea>
@@ -76,7 +88,7 @@
               <output id="timingTotal" aria-live="polite"></output>
             </div>
           </div>
-          <div class="pair">
+          <div class="pair" id="promptOptions">
             <label id="singleDuration"
               >Seconds<input id="seconds" type="number" value="3" min="0.5" max="10" step=".1" required
             /></label>

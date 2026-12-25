@@ -232,11 +232,11 @@ def fit_floor(rig, mapping, translations, rotations, motion, scale, *, plant_fee
     return expected, translations, rotations, mesh, report
 
 
-def verify_floor(mesh, rig, sampler, times):
+def verify_floor(mesh, rig, sampler, times, *, fps=FPS):
     """Measure the GLB decoded from disk, including motion between stored keys."""
     if any(mode != 'LINEAR' for _, _, _, _, mode in sampler.channels):
         raise ValueError('Unexpected interpolation in the exported motion')
-    samples = np.linspace(0., float(times[-1]), (len(times)-1) * (HZ // FPS) + 1)
+    samples = np.linspace(0., float(times[-1]), (len(times)-1) * (HZ // fps) + 1)
     tracks = {path: {node: values for node, kind, _, values, _ in sampler.channels if kind == path}
               for path in ('translation', 'rotation')}
     poses = _worlds(rig, tracks['translation'], _rotations(tracks['rotation'], times, samples),
