@@ -672,7 +672,9 @@
     "tests/test_athletic_clearance.py",
     "tests/test_kimodo_refinement.py",
     "tests/test_planted_stance.py",
-    "tests/test_prompt_refinement.py"
+    "tests/test_prompt_refinement.py",
+    "tests/test_squat_recovery.py",
+    "tests/test_squat_recovery_export.py"
   ],
   "node_tests": [
     "tests/test_rig_contact_playback_editor.mjs",

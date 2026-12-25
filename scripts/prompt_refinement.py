@@ -84,7 +84,7 @@ def _intent(motion):
     if squat and re.search(r'\b(?:stands?|standing|rises?|gets? up)\b', text[squat.end() :]):
         other = re.search(
             r'\b(?:twice|again|starts?|starting|already|weights?|barbell|dumbbell|chair|'
-            r'waves?|waving|punch|bows?)\b',
+            r'waves?|waving|punch|bows?|holds?|holding|pauses?|pausing|waits?|waiting)\b',
             text,
         )
         if not other and len(motion.get('segments', [])) <= 3:
@@ -248,7 +248,9 @@ def export_refined_motion(character_path, profile, motion, output_glb):
         treatment = 'Planted bow'
     elif intent == ('squat',) and stationary and np.ptp(pos[:, 1]) > 0.18:
         from planted_stance import fit_stance
+        from squat_recovery import coordinate_squat
 
+        world, delta = coordinate_squat(rig, mapping, world, delta, plan, FPS)
         legs, pos = fit_stance(rig, mapping, mesh, world, FPS, turns=delta)
         delta.update(legs)
         treatment = 'Planted squat'

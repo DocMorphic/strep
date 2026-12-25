@@ -41,7 +41,15 @@ uv pip install --python "$py" "$base/$wheel" \
 
 Restart Studio from its usual environment and reload the page. A successful refinement shows **SprongMotion + Kimodo 1.2** for prompts or **Strep + NVIDIA Kimodo 1.2** for the preset. If a checkbox is missing, check the selected mannequin, directory names, interpreter, model files and MPS test above. Prompt refinement also needs [SprongMotion installed](uploaded-character-motion.md#set-up).
 
-To test both paths with the local models and mannequins, use `STREP_TEST_KIMODO_MPS=1 python -m pytest -q tests/test_kimodo_refinement.py tests/test_prompt_refinement.py tests/test_planted_stance.py` in the Studio test environment. The default tests exercise timing, guide validation, rotation limits, foot placement and worker failure handling without the models. See [measurements and remaining contact issues](uploaded-character-motion.md#refinement-on-apple-silicon) for the preset comparison at default timings.
+To test both paths with the local models and mannequins, run this command in the Studio test environment.
+
+```sh
+STREP_TEST_KIMODO_MPS=1 python -m pytest -q tests/test_kimodo_refinement.py \
+  tests/test_prompt_refinement.py tests/test_planted_stance.py \
+  tests/test_squat_recovery.py tests/test_squat_recovery_export.py
+```
+
+The default tests exercise timing, guide validation, rotation limits, foot placement and worker failure handling without the models. The optional [squat check](uploaded-character-motion.md#standing-back-up-from-a-squat) replays each exported GLB to measure the hip, knee, arm and heel motion. See [measurements and remaining contact issues](uploaded-character-motion.md#refinement-on-apple-silicon) for the preset comparison at default timings.
 
 ## What the worker checks
 
