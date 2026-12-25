@@ -225,3 +225,98 @@ def test_kimodo_is_advertised_and_used_only_for_explicit_preset_requests(preset_
     engine.export_refined_run_roll = failed
     assert studio.handle_generation(handler(payload)) == (503, {'error': 'Refinement failed'})
     assert list(studio.OUTPUTS.iterdir()) == [clip.parent]
+
+
+def _save_test_profile(profile):
+    from studio_characters import asset_folder
+    from strep import save, sha256
+    folder = asset_folder(profile['character_sha256']) / 'profiles'
+    folder.mkdir(exist_ok=True)
+    path = folder / 'profile.json'
+    save(path, profile)
+    digest = sha256(path)
+    path.rename(folder / (digest + '.json'))
+    return digest
+
+
+@pytest.fixture
+def hybrid_request(preset_request, monkeypatch):
+    import kimodo_refinement
+    import prompt_mannequins
+    digest = preset_request['asset_id']
+    profile = prompt_mannequins.profile('female', digest)
+    monkeypatch.setattr(sprong_motion, 'is_installed', lambda: True)
+    monkeypatch.setattr(kimodo_refinement, 'available', lambda: True)
+    return dict(kind='rig', seed=11, refine='hybrid', asset_id=digest, profile_id=_save_test_profile(profile))
+
+
+@pytest.mark.parametrize('timed', [False, True])
+def test_prompt_refinement_preserves_input_and_reports_export_clock(hybrid_request, timed, monkeypatch):
+    import prompt_refinement
+    import prompt_rig_export
+    from strep import read
+    parts = [dict(prompt='Turn left', seconds=1), dict(prompt='Wave twice', seconds=2)]
+    fields = dict(segments=parts) if timed else dict(prompt='Wave twice', seconds=3)
+    payload = dict(hybrid_request, **fields)
+
+    def bridge(arguments, prompt, seed):
+        assert prompt == ('Turn left → Wave twice' if timed else 'Wave twice') and seed == 11
+        return dict(prompt=prompt, seed=seed, backend='SprongMotion-14M', fps=20, root_positions=np.zeros((60, 3)),
+                    block_start_frames=[0, 20, 60], model_sha256='model', runtime_revision='runtime', binary_sha256='bin')
+
+    def refine(character, profile, motion, output):
+        assert motion['fps'] == 20 and motion['seed'] == 11
+        assert profile['character_sha256'] == payload['asset_id']
+        assert character.read_bytes() == b'character'
+        report = dict(backend='sprong-kimodo-v1', treatment='Relaxed wave', fps=60, frames=180,
+                      floor=dict(sample_hz=240), animation_index=0)
+        if timed:
+            assert motion['segments'][1]['start_frame'] == 20
+            report['segments'] = [dict(p, start_frame=p['start_frame']*3, end_frame=p['end_frame']*3)
+                                  for p in motion['segments']]
+        output.write_bytes(b'hybrid')
+        return report
+
+    monkeypatch.setattr(sprong_motion, 'run_bridge', bridge)
+    monkeypatch.setattr(prompt_refinement, 'export_refined_motion', refine)
+    monkeypatch.setattr(prompt_rig_export, 'export_motion', lambda *args: pytest.fail('Silent fallback'))
+    code, body = studio.handle_generation(handler(payload))
+    assert code == 200 and body['backend'] == 'sprong-kimodo-v1' and body['treatment'] == 'Relaxed wave'
+    assert (body['seed'], body['fps'], body['frames']) == (11, 60, 180)
+    if timed:
+        assert body['segments'][1] == dict(parts[1], start_frame=60, end_frame=180, seed=12)
+    else:
+        assert 'segments' not in body
+    clip = studio.studio_file(body['url'])
+    receipt = read(clip.with_name('receipt.json'))
+    assert receipt['request'] == payload and receipt['model_sha256'] == 'model'
+    assert clip.read_bytes() == b'hybrid'
+
+    def fail(*args):
+        raise RuntimeError('Refinement failed')
+
+    monkeypatch.setattr(prompt_refinement, 'export_refined_motion', fail)
+    assert studio.handle_generation(handler(payload)) == (503, {'error': 'Refinement failed'})
+    assert list(studio.OUTPUTS.iterdir()) == [clip.parent]
+
+
+def test_prompt_refinement_requires_calibrated_mannequin_and_both_models(hybrid_request, monkeypatch):
+    import kimodo_refinement
+    import prompt_mannequins
+    payload = dict(hybrid_request, prompt='Take a step', seconds=2)
+    profile = prompt_mannequins.profile('female', payload['asset_id'])
+    profile['mapping']['LeftArm'] = 1
+    custom = _save_test_profile(profile)
+    monkeypatch.setattr(sprong_motion, 'run_bridge', lambda *args: pytest.fail('Unexpected generation'))
+    for update in (dict(profile_id=custom), dict(kind='image'), dict(segments=[]), dict(prompt=''),
+                   dict(seconds=-1), dict(seed=True), dict(refine='kimodo'), dict(refine=None)):
+        assert studio.handle_generation(handler(dict(payload, **update)))[0] == 400
+    assert studio.handle_generation(handler(dict(image_request(), refine='hybrid')))[0] == 400
+    with monkeypatch.context() as patch:
+        patch.setattr(prompt_mannequins, 'available', lambda: {})
+        assert studio.handle_generation(handler(payload))[0] == 400
+    for module, name in [(kimodo_refinement, 'available'), (sprong_motion, 'is_installed')]:
+        with monkeypatch.context() as patch:
+            patch.setattr(module, name, lambda: False)
+            assert studio.handle_generation(handler(payload))[0] == 503
+    assert not studio.OUTPUTS.exists()

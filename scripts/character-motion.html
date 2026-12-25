@@ -77,7 +77,7 @@
             </div>
             <output id="runRollTotal" class="hint" aria-live="polite"></output>
           </div>
-          <div id="kimodoOption" hidden>
+          <div class="refinement" id="kimodoOption" hidden>
             <label><input id="kimodoRefinement" type="checkbox" />Refine with NVIDIA Kimodo</label>
             <span class="hint">Runs locally. Allow extra time for refinement.</span>
           </div>
@@ -99,6 +99,10 @@
             <label
               >Seed<input id="seed" type="number" value="7" min="0" max="2147483647" step="1" required
             /></label>
+          </div>
+          <div class="refinement" id="hybridOption" hidden>
+            <label><input id="hybridRefinement" type="checkbox" autocomplete="off" />Refine with Kimodo</label>
+            <span class="hint">Kimodo refines the SprongMotion clip locally. Allow extra time.</span>
           </div>
           <button id="generate" class="primary" disabled>Generate animation</button>
         </form>

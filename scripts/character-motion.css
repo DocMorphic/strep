@@ -243,17 +243,17 @@ textarea {
   padding: 1px 5px;
   font-size: 11px;
 }
-#kimodoOption label {
+.refinement label {
   display: flex;
   align-items: center;
   gap: 7px;
   cursor: pointer;
 }
-#kimodoRefinement {
+.refinement input {
   accent-color: var(--accent);
   margin: 0;
 }
-#kimodoOption .hint {
+.refinement .hint {
   display: block;
   margin-left: 20px;
 }

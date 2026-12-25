@@ -60,6 +60,13 @@ def fit_hands(rig, mapping, mesh, world, delta, phase, stride):
     direction. Leave hand orientation and the hand-support interval unchanged.
     Recompute world matrices after this pass.
     """
+    free = 1 - _smoothstep((phase - 0.04) / 0.12) + _smoothstep((phase - 0.44) / 0.10)
+    sigma = np.clip(0.042 / max(np.median(np.diff(stride)), 1.0e-6), 0.8, 3.0)
+    separate_hands(rig, mapping, mesh, world, delta, free, sigma)
+
+
+def separate_hands(rig, mapping, mesh, world, delta, free, sigma):
+    """Fit the arms where the hand is free, using each character's skinned vertices."""
     sides = ('Left', 'Right')
     rows = world[:, :, :3, :].transpose(0, 2, 1, 3).reshape(len(world) * 3, -1)
 
@@ -72,10 +79,6 @@ def fit_hands(rig, mapping, mesh, world, delta, phase, stride):
 
     arms = [node for side in sides for node in _subtree(rig, mapping[side + 'Arm'])]
     body = skin(arms, exclude=True)
-    free = 1 - _smoothstep((phase - 0.04) / 0.12) + _smoothstep((phase - 0.44) / 0.10)
-    # Smooth over a small fraction of a stride. Preserve narrow peaks so a
-    # single risky frame still receives the measured clearance.
-    sigma = np.clip(0.042 / max(np.median(np.diff(stride)), 1.0e-6), 0.8, 3.0)
     for side in sides:
         names = [side + role for role in ('Arm', 'ForeArm', 'Hand')]
         chain = [mapping[name] for name in names]

@@ -1,8 +1,11 @@
 # Refine a gray mannequin sequence with Kimodo on Apple Silicon
 
-In [Studio](http://127.0.0.1:8768/animate), select an installed gray mannequin and **Run → roll → stand**. With the optional worker installed, **Refine with NVIDIA Kimodo** starts checked. Set each duration and generate. Uncheck it to run the fast procedural preset. A failed refinement reports an error and leaves your previous clip in place.
+In [Studio](http://127.0.0.1:8768/animate), select an installed gray mannequin with its default bone mapping. The optional worker supports two ways to generate a 60 fps clip.
 
-Strep supplies full-body key poses at selected points in the timed motion. The worker runs [NVIDIA Kimodo SOMA RP v1.2](https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.2) with an empty text input. It uses no text encoder service or Llama weights. This option applies only to the mannequin preset. Free-form prompts and PNGs keep their existing generation path.
+- For **Single prompt** or **Timed parts**, check **Refine with Kimodo**. SprongMotion reads your text and generates a first pass on the CPU. Strep fits that motion to the mannequin and gives Kimodo a full-body pose every half second, at each part boundary and at the end. Strep blends the generated upper-body motion into the draft and keeps the requested timing. Try the [wave and squat examples](uploaded-character-motion.md#refining-a-prompt-on-apple-silicon).
+- For **Run → roll → stand**, **Refine with NVIDIA Kimodo** starts checked. The procedural preset supplies the key poses. Set each duration and generate. Uncheck the box to run the fast preset.
+
+The worker runs [NVIDIA Kimodo SOMA RP v1.2](https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.2) with an empty text input. It uses no text encoder service or Llama weights. A failed refinement reports an error and leaves your previous clip in place. Uploaded GLBs and PNGs continue to use SprongMotion alone.
 
 ## Install the optional worker
 
@@ -36,9 +39,9 @@ uv pip install --python "$py" "$base/$wheel" \
 "$py" -I -c 'import torch; assert torch.backends.mps.is_available(), "Apple MPS unavailable"'
 ```
 
-Restart Studio from its usual environment and reload the page. A successful refined generation shows **Strep + NVIDIA Kimodo 1.2** alongside the frame count. A missing checkbox means Studio did not detect the installation. Check the directory names, interpreter, model files and MPS test above.
+Restart Studio from its usual environment and reload the page. A successful refinement shows **SprongMotion + Kimodo 1.2** for prompts or **Strep + NVIDIA Kimodo 1.2** for the preset. If a checkbox is missing, check the selected mannequin, directory names, interpreter, model files and MPS test above. Prompt refinement also needs [SprongMotion installed](uploaded-character-motion.md#set-up).
 
-To run the end-to-end regression on both mannequins, use `STREP_TEST_KIMODO_MPS=1 python -m pytest -q tests/test_kimodo_refinement.py` in the Studio test environment. The default tests exercise timing, guide validation, rotation limits and worker failure handling without the model. See [measurements and remaining contact issues](uploaded-character-motion.md#refinement-on-apple-silicon) for the comparison at default timings.
+To test both paths with the local models and mannequins, use `STREP_TEST_KIMODO_MPS=1 python -m pytest -q tests/test_kimodo_refinement.py tests/test_prompt_refinement.py tests/test_planted_stance.py` in the Studio test environment. The default tests exercise timing, guide validation, rotation limits, foot placement and worker failure handling without the models. See [measurements and remaining contact issues](uploaded-character-motion.md#refinement-on-apple-silicon) for the preset comparison at default timings.
 
 ## What the worker checks
 

@@ -34,6 +34,8 @@ const presetDurations = [...document.querySelectorAll('#runRollTiming input')];
 let lastPromptMode = $('singleMode');
 const partRows = () => [...$('parts').children];
 const standingPrompt = 'Rise from the floor to stand upright and stay standing.';
+const hybridLabel = 'SprongMotion + Kimodo 1.2';
+const canRefinePrompt = () => installed && kimodoAvailable && !!asset?.body && !$('runRollMode').checked;
 const motionFps = 20;
 function partFrames(seconds) {
   const tenths = Math.round(seconds * 10);
@@ -61,6 +63,8 @@ function updateTiming() {
   $('runRollTiming').hidden = !preset;
   $('kimodoOption').hidden = !preset || !kimodoAvailable;
   $('kimodoRefinement').disabled = !preset || !kimodoAvailable || running;
+  $('hybridOption').hidden = !canRefinePrompt();
+  $('hybridRefinement').disabled = !canRefinePrompt() || running;
   for (const input of presetDurations) input.disabled = !preset || running;
   if (preset) updatePresetTotal();
   $('singlePrompt').hidden = $('singleDuration').hidden = timed || preset;
@@ -140,7 +144,7 @@ function changeMode() {
 }
 $('singleMode').onchange = $('timedMode').onchange = $('runRollMode').onchange = changeMode;
 $('runRollTiming').oninput = updatePresetTotal;
-$('kimodoRefinement').onchange = controls;
+$('kimodoRefinement').onchange = $('hybridRefinement').onchange = controls;
 $('parts').oninput = (e) => {
   if (e.target.matches('.part-seconds')) updateTiming();
 };
@@ -162,6 +166,15 @@ function motionRequest() {
     };
   }
   const base = { kind: asset.kind, seed: Number($('seed').value) };
+  if (canRefinePrompt() && $('hybridRefinement').checked) {
+    // Use the immutable saved profile and leave any pending mapping edits untouched.
+    const info = asset.info;
+    const edited = [...$('mapping').querySelectorAll('select')].some(
+      (field) => field.value !== String(mappedNode(info, field.dataset.role) ?? '')
+    );
+    if (!info.profile_id || edited) throw Error('Restore the default mannequin mapping or uncheck refinement.');
+    Object.assign(base, { refine: 'hybrid', asset_id: info.id, profile_id: info.profile_id });
+  }
   const validPrompt = (prompt) => prompt && new TextEncoder().encode(prompt).length <= 512;
   if (!$('timedMode').checked) {
     const prompt = $('prompt').value.trim();
@@ -205,6 +218,8 @@ function controls() {
     $('engine').textContent = kimodoAvailable && $('kimodoRefinement').checked
       ? 'Strep + NVIDIA Kimodo 1.2 · Local'
       : 'Procedural motion · Standard mannequin rig';
+  } else if (canRefinePrompt() && $('hybridRefinement').checked) {
+    $('engine').textContent = hybridLabel + ' · Local';
   } else {
     $('engine').textContent = installed
       ? 'SprongMotion · Local CPU'
@@ -523,8 +538,9 @@ $('generateForm').onsubmit = async (event) => {
   stop();
   controls();
   try {
-    status(payload.refine ? 'Refining the preset with NVIDIA Kimodo…' : 'Generating motion on your CPU…');
-    if (asset.kind === 'rig' && !payload.preset) {
+    if (payload.refine === 'hybrid') status('Generating with SprongMotion and refining with Kimodo…');
+    else status(payload.refine ? 'Refining the preset with NVIDIA Kimodo…' : 'Generating motion on your CPU…');
+    if (asset.kind === 'rig' && !payload.preset && !payload.refine) {
       const mapping = {};
       for (const field of $('mapping').querySelectorAll('select'))
         if (field.value !== '') mapping[field.dataset.role] = Number(field.value);
@@ -560,9 +576,9 @@ $('generateForm').onsubmit = async (event) => {
     if (asset.kind === 'rig') await loadRig(reply.url, reply.animation_index);
     drawFrame(0);
     const check = reply.floor ? ` Floor checked at ${reply.floor.sample_hz} Hz.` : '';
-    const source = reply.backend === 'kimodo-soma-rp-v1.2-guided'
-      ? 'Strep + NVIDIA Kimodo 1.2 ·'
-      : payload.preset ? 'Procedural preset ·' : 'Generated';
+    let source = payload.preset ? 'Procedural preset ·' : 'Generated';
+    if (reply.backend === 'kimodo-soma-rp-v1.2-guided') source = 'Strep + NVIDIA Kimodo 1.2 ·';
+    if (reply.backend === 'sprong-kimodo-v1') source = `${hybridLabel} · ${reply.treatment} ·`;
     status(`${source} ${reply.frames} frames at ${reply.fps} fps.${check}`);
   } catch (e) {
     status(e.message, true);

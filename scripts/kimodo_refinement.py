@@ -48,12 +48,16 @@ def constraint_frames(plan):
 
 def generate(rig, mapping, plan, expected):
     """Send only numeric poses and semantic joint names to the local worker."""
+    return generate_from_poses(rig, mapping, expected[::2], constraint_frames(plan))
+
+
+def generate_from_poses(rig, mapping, world, frames):
+    """Guide the worker at selected keys of a 30 Hz pose sequence."""
     import numpy as np
 
     if not available():
         raise RuntimeError('Install the local NVIDIA Kimodo worker or uncheck refinement.')
     nodes = list(mapping.values())
-    world = expected[::2]
     delta = world[:, nodes, :3, :3] @ rig.reference[nodes, :3, :3].swapaxes(-1, -2)
     with TemporaryDirectory(dir=INSTALL) as temp:
         guide = Path(temp) / 'guide.npz'
@@ -63,7 +67,7 @@ def generate(rig, mapping, plan, expected):
             names=list(mapping),
             delta=delta,
             hips=world[:, mapping['Hips'], :3, 3],
-            frames=constraint_frames(plan),
+            frames=frames,
         )
         try:
             subprocess.run(

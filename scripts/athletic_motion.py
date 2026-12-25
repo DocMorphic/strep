@@ -228,6 +228,12 @@ def tracks(rig, mapping, delta, phase):
                 if entry['name'].startswith('thumb'):
                     bend = 0.24 * bend - 30 * smooth(phase / 0.20) * (1 - smooth((phase - 0.4) / 0.15))
                 world[node] = world[hand] @ turn('z', -sign * bend)
+    return local_tracks(rig, world, len(phase))
+
+
+def local_tracks(rig, world, count):
+    """Convert global bind-relative turns to local tracks, inheriting through helpers."""
+    ref = rig.reference
     rotations, translations = {}, {}
     for node, matrix in world.items():
         parent = rig.parents[node]
@@ -241,7 +247,7 @@ def tracks(rig, mapping, delta, phase):
         quat[1:] *= np.cumprod(np.where(flip, -1, 1))[:, None]
         rotations[node] = quat
         origin = local_matrix(rig.document['nodes'][node])[:3, 3]
-        translations[node] = np.tile(origin, (len(phase), 1))
+        translations[node] = np.tile(origin, (count, 1))
     return translations, rotations
 
 

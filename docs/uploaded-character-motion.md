@@ -28,11 +28,24 @@ The examples use the [Quaternius Universal Base Characters Standard pack](https:
 
 The installer checks the source hashes, keeps the geometry and skin, and replaces textures and vertex colors with a single gray material. It stores the two GLBs in the local character library. The downloaded GLB and Godot ZIP use the same material. Uploads keep their own materials, and Studio still supports file uploads without the examples.
 
+## Refining a prompt on Apple Silicon
+
+With [Kimodo installed](kimodo-mac.md), select a gray mannequin and keep its default mapping. Choose **Single prompt** or **Timed parts**, check **Refine with Kimodo** and generate. Leave the box unchecked for the usual 20 fps SprongMotion clip. Refined clips use 60 fps. The status shows which adjustments Strep applied.
+
+Strep uses the SprongMotion draft for the lower body and blends in Kimodo’s upper-body motion, reducing the blend near hand support. For some prompts Strep also adjusts individual joints. A standing wave gets an elbow lift, a delayed wrist turn and opening fingers. A boxing punch can get a closed fist, and a stationary bow or squat can get a planted stance. These adjustments depend on wording and the generated pose. Review the result for missed actions, sliding and intersections.
+
+Try these three-second examples with **Seed** set to **7**.
+
+- **Single prompt** — “A person stands still and waves with their left hand.” Add “enthusiastically” after “waves” for a broader sweep. Use “once” or “twice” to specify the number of cycles. In the exported clips, the middle fingertip moved 31 cm side to side for the relaxed wave and 42 cm for the broad wave on the male mannequin. With “right hand” on the female mannequin the spans were 27 and 37 cm. These are world X ranges from 0.7 to 2.2 seconds, sampled at 60 Hz.
+- **Timed parts** — “Stand still upright with arms at sides.” (0.6 s), “Bend both knees and squat down low.” (1.2 s), “Stand back up straight.” (1.2 s). The fit adjusts knee bend and foot angle using the heel and forefoot skin. For a single squat-and-rise prompt that starts too low, Strep can retry with a standing lead-in. Explicit timed parts keep their schedule.
+
+On that timed squat, the pelvis traveled the same vertical distance with and without refinement (56.0 cm male, 53.8 cm female). The largest heel gap fell from 87.2 to 6.3 mm on the male mannequin and 83.2 to 6.4 mm on the female mannequin, including the 6 mm floor margin. At 60 Hz we measured the lowest point of each heel and took the maximum across both feet and all samples. We assigned vertices to their strongest joint and used foot and toe vertices behind a line 23% of the way from the ankle to the front of the foot in the rest pose. The exporter separately checked the whole mesh at 240 Hz. These two examples measure vertical clearance on a flat floor. They do not measure lateral slip or establish performance on other rigs.
+
 ## Run → roll → stand
 
 Select either gray mannequin, choose **Run → roll → stand**, and select **Generate animation**. The preset runs straight ahead for 2 seconds, rolls forward for 1.5 seconds and rises from a squat over 1.5 seconds. Adjust any of the three durations in 0.1 s steps, up to 10 seconds total. The minimum durations are 0.6, 0.8 and 0.6 seconds respectively. Changing the run time adds or removes strides at the beginning, keeping the last step aligned with the roll.
 
-The preset exports 60 fps motion using the two examples’ original skeleton mappings. The fast version runs without a model. On Apple Silicon you can [install the optional Kimodo worker](kimodo-mac.md) to generate motion between key poses. **Refine with NVIDIA Kimodo** starts checked when installed. Uncheck it to compare the fast version at the same timing. Both versions are calibrated for the two gray mannequins. Single prompt and Timed parts still use SprongMotion at 20 fps, including when you select a mannequin.
+The preset exports 60 fps motion using the two examples’ original skeleton mappings. The fast version runs without a model. On Apple Silicon you can [install the optional Kimodo worker](kimodo-mac.md) to generate motion between key poses. **Refine with NVIDIA Kimodo** starts checked when installed. Uncheck it to compare the fast version at the same timing. Both versions are calibrated for the two gray mannequins.
 
 ### Refinement on Apple Silicon
 
@@ -82,7 +95,7 @@ Choose **Timed parts** in the editor and give each part a movement and a duratio
 
 If your character falls back down, try **Get up and stand** on the last part. This inserts “Rise from the floor to stand upright and stay standing.” You can edit the wording or choose **Restore previous prompt**. The duration stays the same. Regenerating can change earlier movements too.
 
-Use 2–8 parts, each at least 0.5 seconds, in 0.1-second steps, up to 10 seconds total. SprongMotion generates the parts on one continuous timeline with the neighboring motion as context. The editor checks the model's actual frame boundaries. Scrubbing shows which instruction owns the selected frame. The GLB animation stores the instructions and frame ranges in `extras.strep_timeline`. The sprite-sheet JSON stores them in `segments`. The start frame is inclusive and the end frame is exclusive. A final held GLB key sets the exact requested playback length for game engines. Run the setup command again after upgrading from the single-prompt CPU backend so Studio can use the updated runtime bridge.
+Use 2–8 parts, each at least 0.5 seconds, in 0.1-second steps, up to 10 seconds total. SprongMotion generates the parts on one continuous timeline with the neighboring motion as context. The editor checks the model's actual frame boundaries. Scrubbing shows which instruction owns the selected frame. The GLB animation stores the instructions and frame ranges in `extras.strep_timeline`. The sprite-sheet JSON stores them in `segments`. The start frame is inclusive and the end frame is exclusive. A final GLB key sets the exact requested playback length for game engines. Run the setup command again after upgrading from the single-prompt CPU backend so Studio can use the updated runtime bridge.
 
 ## Rigged 3D characters
 
@@ -94,7 +107,7 @@ Studio fits the new motion to a flat floor at world Y = 0. The grid in the previ
 
 Choose **Download Godot ZIP**. Extract the GLB and its matching `.glb.import` file together into a fresh folder in your project before Godot scans it. The ZIP uses the same GLB as **Download animated GLB**. It tells Godot to keep the clip’s original frame rate and turn off animation optimization. Default key reduction can make a foot dip below the floor again.
 
-If you already imported the GLB, keep your existing import file. In the Import dock, set **Animation → FPS** to **60** for the procedural preset or **20** for prompt clips, then under **Advanced → AnimationPlayer → Optimizer** turn **Enabled** off and reimport. These options apply to all animations in that GLB, so check existing clips that use a different frame rate. [Godot playback measurements](prompt-foot-contact.md#keeping-the-animation-keys-in-godot)
+If you already imported the GLB, keep your existing import file. In the Import dock, set **Animation → FPS** to **60** for either version of the preset or a Kimodo-refined prompt, and **20** for a SprongMotion-only prompt. Under **Advanced → AnimationPlayer → Optimizer** turn **Enabled** off and reimport. These options apply to all animations in that GLB, so check existing clips that use a different frame rate. [Godot playback measurements](prompt-foot-contact.md#keeping-the-animation-keys-in-godot)
 
 ## 2D characters
 

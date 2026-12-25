@@ -42,10 +42,18 @@ def _publish_clip(payload, export, **source):
     return report, f'/files/prompt-character-clips/{clip_id}/character.glb'
 
 
+def _mannequin_profile(asset_id):
+    from prompt_mannequins import available, profile
+
+    for body, digest in available().items():
+        if digest == asset_id:
+            return profile(body, asset_id)
+    raise ValueError('Select an installed gray mannequin to use this option.')
+
+
 def _run_roll_preset(payload):
     """Use only the calibrated mannequin mapping, without changing the artist's saved profile."""
     from action_worker_lock import worker_lock
-    from prompt_mannequins import available, profile
     from studio_characters import asset_folder
 
     fields = {'kind', 'preset', 'asset_id', 'durations'}
@@ -56,9 +64,7 @@ def _run_roll_preset(payload):
     if payload.get('kind') != 'rig' or payload['preset'] != 'run-roll-stand' or set(payload) != fields:
         raise ValueError('Invalid run, roll and stand preset request.')
     asset_id = payload['asset_id']
-    body = next((name for name, digest in available().items() if digest == asset_id), None)
-    if body is None:
-        raise ValueError('Select an installed gray mannequin to use this preset.')
+    profile = _mannequin_profile(asset_id)
     if 'refine' in payload:
         from kimodo_refinement import available as kimodo_available, export_refined_run_roll as export_run_roll
         if not kimodo_available():
@@ -66,7 +72,7 @@ def _run_roll_preset(payload):
     else:
         from athletic_motion import export_run_roll
     character = asset_folder(asset_id) / 'character.glb'
-    export = partial(export_run_roll, character, profile(body, asset_id), payload['durations'])
+    export = partial(export_run_roll, character, profile, payload['durations'])
     with worker_lock():
         report, url = _publish_clip(payload, export)
     fields = ('fps', 'frames', 'backend', 'segments', 'animation_index', 'floor')
@@ -83,15 +89,25 @@ def generate_character_motion(payload):
         return _run_roll_preset(payload)
     rig = payload['kind'] == 'rig'
     timed = 'segments' in payload
+    hybrid = rig and payload.get('refine') == 'hybrid'
     fields = {'kind', 'seed'}
     fields.update(('segments',) if timed else ('prompt', 'seconds'))
     if rig:
         fields.update(('asset_id', 'profile_id'))
+    if hybrid:
+        fields.add('refine')
     if set(payload) != fields:
         raise ValueError('Invalid character motion request.')
     if rig:
         character = asset_folder(payload['asset_id']) / 'character.glb'
         profile = read(profile_path(payload['asset_id'], payload['profile_id']))
+    if hybrid:
+        from kimodo_refinement import available
+        from sprong_motion import is_installed
+        if profile != _mannequin_profile(payload['asset_id']):
+            raise ValueError('Restore the default mannequin mapping or uncheck refinement.')
+        if not is_installed() or not available():
+            raise RuntimeError('Prompt refinement needs both SprongMotion and NVIDIA Kimodo installed locally.')
 
     with worker_lock():
         if timed:
@@ -107,10 +123,18 @@ def generate_character_motion(payload):
         if not rig:
             return dict(response, joint_names=motion['joint_names'],
                         joint_positions=motion['joint_positions'].tolist())
-        from prompt_rig_export import export_motion
+        if hybrid:
+            from prompt_refinement import export_refined_motion as export_motion
+        else:
+            from prompt_rig_export import export_motion
         report, url = _publish_clip(payload, partial(export_motion, character, profile, motion),
                                     model_sha256=motion['model_sha256'], runtime_revision=motion['runtime_revision'],
                                     binary_sha256=motion['binary_sha256'])
+        if hybrid:
+            # The resulting clip and its segment boundaries use the refined frame clock.
+            response.update({key: report[key] for key in ('backend', 'fps', 'frames', 'treatment')})
+            if timed:
+                response['segments'] = report['segments']
         return dict(response, animation_index=report['animation_index'], floor=report['floor'], url=url)
 
 

@@ -97,6 +97,18 @@ def export_motion(character_path, profile_dict, motion, output_glb, *, ground=Tr
         raise ValueError('Saved mapping belongs to a different character')
     rig = RigAsset.load(character_path)
     mapping, offset = resolve_profile(rig, profile_dict)
+    expected, translations, rotations, mesh, floor, scale, discrepancy = fit_draft(
+        rig, mapping, offset, profile_dict, motion, ground=ground, plant_feet=plant_feet)
+    report = publish_motion(rig, mapping, motion, output_glb, expected, translations, rotations,
+                            mesh, floor)
+    report['leg_scale'] = scale
+    report['fidelity'].update(source_fk_mean_joint_error_m=float(discrepancy.mean()),
+                              source_fk_maximum_joint_error_m=float(discrepancy.max()))
+    return report
+
+
+def fit_draft(rig, mapping, offset, profile_dict, motion, *, ground=True, plant_feet=True):
+    """Fit the SprongMotion draft in memory for export or further refinement."""
     skeleton, source, discrepancy = _source_pose(motion)
     timed = 'segments' in motion
     if timed:
@@ -109,12 +121,7 @@ def export_motion(character_path, profile_dict, motion, output_glb, *, ground=Tr
     if ground:
         expected, translations, rotations, mesh, floor = fit_floor(
             rig, mapping, translations, rotations, motion, scale, plant_feet=plant_feet)
-    report = publish_motion(rig, mapping, motion, output_glb, expected, translations, rotations,
-                            mesh, floor)
-    report['leg_scale'] = scale
-    report['fidelity'].update(source_fk_mean_joint_error_m=float(discrepancy.mean()),
-                              source_fk_maximum_joint_error_m=float(discrepancy.max()))
-    return report
+    return expected, translations, rotations, mesh, floor, scale, discrepancy
 
 
 def publish_motion(rig, mapping, motion, output_glb, expected, translations, rotations, mesh, floor):
