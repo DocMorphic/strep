@@ -1,6 +1,6 @@
 # Can an edit learned on hooks transfer to a kick?
 
-This offline development pilot tests one way to add apparent effort to an existing clip. A small supervised model learned to predict a procedural edit from motion alone. The result on a retimed hook supports automatic timing within one family. Whether the edit helps a kick remains an open visual question. Studio, model checkpoints, release criteria and training admission are unchanged.
+This offline development pilot tests one way to add apparent effort to an existing clip. A small supervised model learned to predict a procedural edit from motion alone. The result on a retimed hook supports automatic timing within one family. The only reviewer rejected all three kick versions for game use. Studio, model checkpoints, release criteria and training admission are unchanged.
 
 ## What was fitted
 
@@ -30,4 +30,6 @@ One three-second SprongMotion and Kimodo kick, seed 7, was excluded from all fit
 
 Across 721 samples per export at 240 Hz, maximum ankle or toe displacement from the source stayed below 1.6 mm and minimum mesh height was about 6 mm. In Godot 4.7.2 at 60 Hz the maximum ankle difference was under 0.2 mm. The supporting ankle still moved horizontally about 59 mm from its frame 50 position through frame 100 in all three clips. This measures displacement during a pivot and cannot establish sole sliding or balance.
 
-There is no target for kick quality. One blind comparison can guide development. A broader claim would require separately recorded actions, performers and rigs, still-motion controls and independent judgments of power, believability and use without cleanup. Keep the simple timing baseline and test it before scaling training.
+In a blind visual review, one reviewer chose none of the three kicks for power, believability or use without cleanup. This is one rejection of a shared performance across three treatments. It gives no ranking between them. The 60 Hz right ankle speed peaked at frame 65 near 6.99 m/s in each clip and fell to 0.80 m/s by the highest ankle position at frame 81. Maximum height is a pose landmark. No target contact was measured.
+
+Keep all three as failed development examples. Do not scale this torso-only recipe on the strength of the hook reconstruction error. The [full-body follow-up](kick-timing-pilot.md) separates capture fitting from an experiment in learned timing.
